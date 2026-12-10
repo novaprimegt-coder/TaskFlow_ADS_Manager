@@ -13,7 +13,7 @@ function safeSession(value){let u;try{u=new URL(value)}catch{fail('INVALID_SESSI
 const props=c=>({tfOwner:c.uid,tfCampaign:c.campaignId,tfCreative:c.adId});
 export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,request=fetch,now=Date.now}){
  if(!clientId||!clientSecret||!refreshToken||!validId(folderId))fail('DRIVE_NOT_CONFIGURED');
- let access='',expires=0,pending=null;
+ let access='',expires=0,pending=null,resolvedFolderId=null;
  async function call(url,options={},ms=20000){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),ms);
   try{return await request(url,{...options,redirect:'error',signal:ctrl.signal})}finally{clearTimeout(timer)}
@@ -44,14 +44,29 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
   if(!r.ok)fail('DRIVE_METADATA_FAILED');return r.json();
  }
  async function verifyFolder(){
-  const m=await metadata(folderId);
-  if(m.id!==folderId||m.trashed||m.mimeType!=='application/vnd.google-apps.folder')fail('DRIVE_FOLDER_NOT_AUTHORIZED');
-  return true;
+  if(resolvedFolderId)return true;
+  const fields='id,mimeType,trashed,capabilities(canAddChildren)';
+  const getFolder=id=>authorized(API+'/'+encodeURIComponent(id)+'?fields='+fields);
+  let id=folderId,r=await getFolder(id);
+  // The configured legacy folder can be invisible to a different OAuth client
+  // under drive.file. Recover only the unique folder tagged by this app.
+  if(r.status===404){
+   const q=new URLSearchParams({q:"trashed = false and mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='taskflowPurpose' and value='adsMediaV1212' }",fields:'files(id),nextPageToken',spaces:'drive',pageSize:'10'});
+   const listed=await authorized(API+'?'+q);
+   if(!listed.ok)fail('DRIVE_FOLDER_NOT_AUTHORIZED');
+   const x=await listed.json();
+   if(x.nextPageToken||x.files?.length!==1||!validId(x.files[0].id))fail('DRIVE_FOLDER_NOT_AUTHORIZED');
+   id=x.files[0].id;r=await getFolder(id);
+  }
+  if(!r.ok)fail('DRIVE_FOLDER_NOT_AUTHORIZED');
+  const m=await r.json();
+  if(m.id!==id||m.trashed||m.mimeType!=='application/vnd.google-apps.folder'||m.capabilities?.canAddChildren!==true)fail('DRIVE_FOLDER_NOT_AUTHORIZED');
+  resolvedFolderId=id;return true;
  }
  async function begin(c,a){
   checkCoordinates(c);checkAsset(a);await verifyFolder();
   const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','video/mp4':'mp4','video/webm':'webm'}[a.mime];
-  const r=await authorized(UPLOAD+'?uploadType=resumable&fields=id,mimeType,size,parents,appProperties,trashed,md5Checksum',{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':a.mime,'X-Upload-Content-Length':String(a.size)},body:JSON.stringify({name:c.campaignId+'-'+c.adId+'.'+ext,mimeType:a.mime,parents:[folderId],appProperties:props(c)})});
+  const r=await authorized(UPLOAD+'?uploadType=resumable&fields=id,mimeType,size,parents,appProperties,trashed,md5Checksum',{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':a.mime,'X-Upload-Content-Length':String(a.size)},body:JSON.stringify({name:c.campaignId+'-'+c.adId+'.'+ext,mimeType:a.mime,parents:[resolvedFolderId],appProperties:props(c)})});
   if(!r.ok)fail('DRIVE_UPLOAD_INIT_FAILED');
   return {session:safeSession(r.headers.get('Location')),size:a.size,mime:a.mime};
  }
@@ -76,8 +91,8 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
   return progress(r,total);
  }
  async function verify(id,c,a){
-  checkCoordinates(c);checkAsset(a);const m=await metadata(id);
-  if(m.id!==id||m.trashed||!m.parents?.includes(folderId)||m.mimeType!==a.mime||Number(m.size)!==a.size||Object.entries(props(c)).some(([k,v])=>m.appProperties?.[k]!==v))fail('DRIVE_ASSET_MISMATCH');
+  checkCoordinates(c);checkAsset(a);await verifyFolder();const m=await metadata(id);
+  if(m.id!==id||m.trashed||!m.parents?.includes(resolvedFolderId)||m.mimeType!==a.mime||Number(m.size)!==a.size||Object.entries(props(c)).some(([k,v])=>m.appProperties?.[k]!==v))fail('DRIVE_ASSET_MISMATCH');
   return {id,mime:m.mimeType,size:Number(m.size),md5:m.md5Checksum||null};
  }
  // Caller must authorize owner preview or approved campaign before calling read.

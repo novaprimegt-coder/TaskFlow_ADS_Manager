@@ -11,7 +11,7 @@ function fixture({badOwner=false,badSession=false}={}){
   if(url==='https://oauth2.googleapis.com/token'){refreshes++;return json({access_token:'fixture-only',expires_in:3600})}
   if(url.includes('uploadType=resumable')&&o.method==='POST')return new Response(null,{headers:{Location:badSession?'https://evil.invalid/upload':session}});
   if(url===session){const h=new Headers(o.headers).get('Content-Range');if(h.startsWith('bytes */')||h.startsWith('bytes 0-'))return new Response(null,{status:308,headers:{Range:'bytes=0-262143'}});return json({id})}
-  if(url.includes('/'+folderId+'?'))return json({id:folderId,mimeType:'application/vnd.google-apps.folder'});
+  if(url.includes('/'+folderId+'?'))return json({id:folderId,mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true}});
   if(url.endsWith('?alt=media'))return new Response(new Uint8Array([1,2,3]),{status:206,headers:{'Content-Range':'bytes 0-2/'+a.size,'Content-Length':'3'}});
   return json({id,mimeType:a.mime,size:String(a.size),parents:[folderId],appProperties:{tfOwner:badOwner?'other':c.uid,tfCampaign:c.campaignId,tfCreative:c.adId}});
  };
@@ -38,4 +38,20 @@ test('refuses unconfigured credentials, invalid assets, unrelated owners and hos
  await assert.rejects(d.status('https://evil.invalid',a.size),/INVALID_SESSION/);
  await assert.rejects(fixture({badSession:true}).drive.begin(c,a),/INVALID_SESSION/);
  await assert.rejects(d.chunk(session,new Uint8Array(3),0,a.size),/INVALID_CHUNK/);
+});
+
+test('recovers only the unique authorized app folder when the legacy folder returns 404',async()=>{
+ const actual='app_created_folder';let parent='';
+ const request=async(url,o)=>{
+  if(url==='https://oauth2.googleapis.com/token')return json({access_token:'fixture-only',expires_in:3600});
+  if(url.includes('/'+folderId+'?'))return new Response(null,{status:404});
+  if(url.includes('/'+actual+'?'))return json({id:actual,mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true}});
+  if(url.includes('uploadType=resumable')){parent=JSON.parse(o.body).parents[0];return new Response(null,{headers:{Location:session}});}
+  if(url.includes('taskflowPurpose'))return json({files:[{id:actual}]});
+  throw Error('Unexpected URL');
+ };
+ const d=createDriveStorage({clientId:'test',clientSecret:'test',refreshToken:'test',folderId,request});
+ await d.begin(c,a);assert.equal(parent,actual);
+ const ambiguous=createDriveStorage({clientId:'test',clientSecret:'test',refreshToken:'test',folderId,request:async(url,o)=>url.includes('taskflowPurpose')?json({files:[{id:actual},{id:'other'}]}):request(url,o)});
+ await assert.rejects(ambiguous.verifyFolder(),/DRIVE_FOLDER_NOT_AUTHORIZED/);
 });
