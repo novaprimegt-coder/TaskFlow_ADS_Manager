@@ -90,8 +90,20 @@ async function firestore(path,token){
 }
 function normalize(v){return String(v||"").trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()}
 function country(v){const x=normalize(v);return x==="guatemala"?"gt":x}
+function adPlacement(c,a){const p=a?.placement??c?.placement;return placements.has(p)?p:null}
+function creativePlacementMap(c){
+ const out=Object.create(null);
+ if(!Array.isArray(c?.ads)||c.ads.length>12)return out;
+ for(const a of c.ads){const id=String(a?.id||""),p=adPlacement(c,a);if(!VALID.test(id)||!p||Object.hasOwn(out,id))return Object.create(null);out[id]=p}
+ return out;
+}
+function matchingCreativePlacements(owner,pub){
+ const own=creativePlacementMap(owner),published=creativePlacementMap(pub),keys=Object.keys(own);
+ if(!keys.length||keys.length!==Object.keys(published).length||keys.some(id=>own[id]!==published[id]))return null;
+ return own;
+}
 function eligibleOnPublic(pub,id,placement){
- return !!pub&&pub.campaignId===id&&pub.status==="active"&&pub.approvalStatus==="approved"&&pub.placement===placement&&Array.isArray(pub.ads)&&pub.ads.length>0;
+ return !!pub&&pub.campaignId===id&&pub.status==="active"&&pub.approvalStatus==="approved"&&Object.values(creativePlacementMap(pub)).includes(placement);
 }
 // Fecha validada únicamente en el servicio privado; no publica importes ni reglas.
 function validBudgetDate(value){
@@ -123,8 +135,10 @@ async function sync(req,db){
  const placement=String(owner.placement||"");
  if(!placements.has(placement)||!Number.isSafeInteger(amountCents)||amountCents<100||amountCents>1000000000)throw Error("BAD_CAMPAIGN");
  const publicly=await firestore("adsPublicCampaigns/"+encodeURIComponent(id));
- const ownIds=new Set((Array.isArray(owner.ads)?owner.ads:[]).map(a=>String(a?.id||"")).filter(x=>VALID.test(x)));
- const creatives=Array.isArray(publicly?.ads)?[...new Set(publicly.ads.map(a=>String(a?.id||"")).filter(x=>VALID.test(x)&&ownIds.has(x)))].slice(0,12):[];
+ const ownIds=new Set(Object.keys(creativePlacementMap(owner)));
+ const creativeMap=matchingCreativePlacements(owner,publicly);
+ const creatives=creativeMap?Object.keys(creativeMap):[];
+ const deliveryPlacements=[...new Set(Object.values(creativeMap||{}))];
  const abTest=owner.abTest===true&&creatives.length>=2;
  const interestTopics=interests(owner.interestTopics);
  const topicsMatch=JSON.stringify(interestTopics)===JSON.stringify(interests(publicly?.interestTopics));
@@ -136,6 +150,7 @@ async function sync(req,db){
  const fingerprintData=[placement,country(owner.country),normalize(owner.region),normalize(owner.city),normalize(owner.neighborhood),Number(owner.ageMin)||18,Number(owner.ageMax)||65,
   start,end,Number(owner.radius)||0,kind,amountCents,strategy,cap,distribution,creatives.slice().sort(),owner.objective||"awareness"];
  if(interestTopics.length)fingerprintData.push(interestTopics);
+ if(deliveryPlacements.length>1||deliveryPlacements.some(p=>p!==placement))fingerprintData.push(Object.entries(creativeMap).sort(([a],[b])=>a.localeCompare(b)));
  const configDigest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(fingerprintData)));
  const configHash=[...new Uint8Array(configDigest)].map(x=>x.toString(16).padStart(2,"0")).join("");
  const {data:old,error:oldError}=await ref.select("impression_goal,goal_config_hash,goal_suspended")
@@ -143,9 +158,9 @@ async function sync(req,db){
  if(oldError)throw Error("SYNC_FAILED");
  const suspended=!!(old?.goal_suspended||(Number(old?.impression_goal)>0&&old?.goal_config_hash!==configHash));
  const radiusSupported=Number(owner.radius||0)===0;
-  const active=owner.status==="active"&&owner.approvalStatus==="approved"&&eligibleOnPublic(publicly,id,placement)&&scheduled&&!suspended&&radiusSupported&&topicsMatch;
+  const active=owner.status==="active"&&owner.approvalStatus==="approved"&&!!creativeMap&&deliveryPlacements.includes(placement)&&eligibleOnPublic(publicly,id,placement)&&scheduled&&!suspended&&radiusSupported&&topicsMatch;
  const record={
-  campaign_id:id,owner_uid:ownerUid,budget_cents:amountCents,budget_type:kind,delivery_strategy:strategy,frequency_cap:cap,budget_distribution:distribution,ab_test:abTest,creative_ids:creatives,placement,requested_impressions:requestedImpressions,config_hash:configHash,goal_suspended:suspended,
+  campaign_id:id,owner_uid:ownerUid,budget_cents:amountCents,budget_type:kind,delivery_strategy:strategy,frequency_cap:cap,budget_distribution:distribution,ab_test:abTest,creative_ids:creatives,placement,delivery_placements:deliveryPlacements,creative_placements:creativeMap||{},requested_impressions:requestedImpressions,config_hash:configHash,goal_suspended:suspended,
   country:String(owner.country||"").slice(0,10),region:String(owner.region||"").slice(0,110),city:String(owner.city||"").slice(0,110),neighborhood:String(owner.neighborhood||"").slice(0,100),
   age_min:Math.min(120,Math.max(0,Number(owner.ageMin)||18)),age_max:Math.min(120,Math.max(0,Number(owner.ageMax)||65)),
   start_date:start,end_date:end,
@@ -443,8 +458,8 @@ async function choose(req,db){
  const geoFilter=["ALL","all",""];
  if(geoCountry){geoFilter.push(geoCountry,geoCountry.toLowerCase());if(geoCountry==="GT")geoFilter.push("Guatemala","guatemala")}
  const {data:rows,error}=await db.from("taskflow_ads_delivery_campaigns")
-  .select("campaign_id,placement,country,region,city,neighborhood,age_min,age_max,start_date,end_date,budget_cents,budget_type,delivery_strategy,frequency_cap,budget_distribution,ab_test,creative_ids,is_eligible,objective,impression_goal,goal_delivered,goal_suspended,billing_state,billing_trial_expires_at,billing_last_checked_at")
-  .eq("is_eligible",true).eq("placement",placement).in("country",geoFilter).limit(180);
+  .select("campaign_id,placement,delivery_placements,creative_placements,country,region,city,neighborhood,age_min,age_max,start_date,end_date,budget_cents,budget_type,delivery_strategy,frequency_cap,budget_distribution,ab_test,creative_ids,is_eligible,objective,impression_goal,goal_delivered,goal_suspended,billing_state,billing_trial_expires_at,billing_last_checked_at")
+  .eq("is_eligible",true).or("placement.eq."+placement+",delivery_placements.cs.{"+placement+"}").in("country",geoFilter).limit(180);
  if(error)throw Error("SELECT_FAILED");
  // La zona procede únicamente de la declaración consentida del usuario.
  let pool=(rows||[]).filter(c=>{
@@ -486,7 +501,7 @@ async function choose(req,db){
    is_eligible:true
   }},context,d))continue;
   const owned=new Set(Array.isArray(campaign.creative_ids)?campaign.creative_ids:[]);
-  const usable=(Array.isArray(pub.ads)?pub.ads:[]).filter(a=>VALID.test(String(a?.id||""))&&owned.has(String(a.id)));
+  const usable=(Array.isArray(pub.ads)?pub.ads:[]).filter(a=>VALID.test(String(a?.id||""))&&owned.has(String(a.id))&&adPlacement(pub,a)===placement&&(campaign.creative_placements?.[a.id]??campaign.placement)===placement);
   if(!usable.length)continue;
   // Stable A/B assignment per session and campaign; never expose weighting.
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(hash+"|"+campaign.campaign_id+"|creative"));
@@ -576,7 +591,9 @@ async function verifiedMetrics(req,db){
   .in("campaign_id",authorized);
  if(targetError)throw Error("METRICS_FAILED");
  // Agregar en SQL: evita que el límite de filas del Data API oculte créditos.
- const creditResult=await db.rpc("taskflow_ads_delivery_credit_metrics",{p_ids:authorized});
+ const [creditResult,formatResult]=await Promise.all([db.rpc("taskflow_ads_delivery_credit_metrics",{p_ids:authorized}),db.rpc("taskflow_ads_metrics_by_placement",{p_ids:authorized,p_since:new Date(Date.now()-30*86400000).toISOString()})]);
+ if(formatResult.error)throw Error("METRICS_FAILED");
+ const formatMetrics=Object.fromEntries((formatResult.data||[]).map(row=>[row.campaign_id,row.by_placement]));
  if(creditResult.error)throw Error("METRICS_FAILED");
  const credits=Object.fromEntries((creditResult.data||[]).map(row=>[
   row.campaign_id,{totalCents:Number(row.total_cents)||0,
@@ -601,7 +618,7 @@ async function verifiedMetrics(req,db){
   const status=!t?"not_synced":overdue?"overdue":t.goal_suspended?"suspended":goal>0?(delivered>=goal?"completed":"authorized"):requested>0?"requested":"no_goal";
   campaigns[id]={
    impressions:imps,clicks,ctr:imps?Math.round(clicks*10000/imps)/100:0,
-   byAd:row.by_ad||{},byDay:row.by_day||{},partial:false,
+   byAd:row.by_ad||{},byDay:row.by_day||{},byPlacement:formatMetrics[id]||{},partial:false,
    requestedImpressions:requested,authorizedGoal:goal,deliveredSinceAuthorization:delivered,
    outstandingImpressions:goal>0?Math.max(0,goal-delivered):null,
    goalStatus:status,goalApprovedAt:t?.goal_approved_at||null,scheduledEnd:t?.end_date||null,
@@ -638,11 +655,13 @@ async function authorizeImpressions(req,db){
   return {ok:false,reason:"CAMPAIGN_NOT_APPROVED"};
  // The application cannot verify precise age or distance. Never authorize
  // contracted targets against unsupported radius/age assertions.
+ if(new Set(Object.values(creativePlacementMap(owner))).size!==1)return {ok:false,reason:"CAPACITY_UNPROVEN"};
  if(hasUnprovenGoalTargeting(owner))
   return {ok:false,reason:"AUDIENCE_NOT_PROVEN"};
  const pub=await firestore("adsPublicCampaigns/"+encodeURIComponent(id));
  if(!eligibleOnPublic(pub,id,String(owner.placement||"")))
   return {ok:false,reason:"CAMPAIGN_NOT_PUBLISHED"};
+  if(!matchingCreativePlacements(owner,pub)||new Set(Object.values(creativePlacementMap(pub))).size!==1)return {ok:false,reason:"CAPACITY_UNPROVEN"};
   if(hasUnprovenGoalTargeting(pub))return {ok:false,reason:"AUDIENCE_NOT_PROVEN"};
  // The SQL procedure serializes approvals competing for the same placement,
  // requires seven days of confirmed events, and rejects unsupported targeting.

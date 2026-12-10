@@ -8,14 +8,14 @@ CREATE TABLE public.taskflow_ads_delivery_campaigns(
  impression_goal integer NOT NULL DEFAULT 0,
  goal_delivered integer NOT NULL DEFAULT 0,
  goal_approved_at timestamptz,
- end_date date
+ end_date date, start_date date, placement text NOT NULL DEFAULT 'banner', creative_ids text[] NOT NULL DEFAULT '{}', frequency_cap smallint NOT NULL DEFAULT 3, goal_suspended boolean DEFAULT false, requested_impressions integer DEFAULT 0, config_hash text, goal_config_hash text, region text, city text, country text
 );
 CREATE TABLE public.taskflow_ads_delivery_selections(
  selection_token uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  campaign_id text NOT NULL,
  session_hash text,
  creative_id text,
- slot text,
+ slot text, placement text DEFAULT 'banner', day date DEFAULT current_date, audience_country text,
  selected_at timestamptz NOT NULL DEFAULT now(),
  impression_at timestamptz,
  click_at timestamptz

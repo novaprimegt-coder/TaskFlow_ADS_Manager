@@ -35,7 +35,7 @@ test("un cambio de formato no borra archivos y se solicita permiso para sustitui
 test("persistencia y recuperación: copia local, ID estable, borrador remoto sin publicación",()=>{
  assert.match(html,/function mediaEditorCampaignId\(\)/);
  assert.match(html,/storeDraftMedia\(id,\[\{id:ad\.id,_blob:file\}\]\)/);
- assert.match(html,/await uploadCreative\(id,a,c\.placement\)/);
+ assert.match(html,/await uploadCreative\(id,a,a\.placement\)/);
  assert.doesNotMatch(html,/if\(remoteSaved&&!pending\)void clearDraftMedia\(id\)/);
  assert.match(html,/!a\.pendingMediaLocal&&creativeFitsPlacement/);
  assert.match(html,/if\(a\.src&&a\.mediaMeta&&!a\.pendingMediaLocal\)continue/);
