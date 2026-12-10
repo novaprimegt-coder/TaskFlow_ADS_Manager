@@ -16,7 +16,7 @@ export function mount(root,getToken){
  const heading=el("div","tf-ads-admin-review-head");
  const intro=el("div");
  intro.append(el("h3","","Usuarios registrados en TaskFlow"),
-  el("p","","Cuentas verificadas mediante Firebase que han abierto TaskFlow. Registro administrativo independiente del aprendizaje publicitario."));
+  el("p","","Cuentas recuperadas de Firebase Authentication y cuentas que han iniciado sesión en TaskFlow. Registro privado independiente del aprendizaje publicitario."));
  const refresh=el("button","tf-ads-admin-refresh","Actualizar");
  refresh.type="button";
  heading.append(intro,refresh);
@@ -32,7 +32,7 @@ export function mount(root,getToken){
  prev.type=next.type="button";
  const position=el("span","","Página 1");
  footer.append(prev,position,next);
- const disclaimer=el("small","tf-registry-note","La cifra corresponde a sesiones Firebase sincronizadas con TaskFlow; las cuentas antiguas se incorporan cuando vuelvan a iniciar sesión. No es el censo histórico completo de Firebase Authentication.");
+ const disclaimer=el("small","tf-registry-note","El registro incluye cuentas importadas de Firebase Authentication y sesiones verificadas de TaskFlow. Las cuentas importadas muestran conexión sin confirmar hasta que vuelvan a iniciar sesión; no se incluyen hábitos, tareas ni intereses publicitarios.");
  root.append(heading,stats,status,list,footer,disclaimer);
  const css=document.createElement("style");
  css.textContent=".tf-registry-stats{display:flex;align-items:center;gap:12px;padding:12px 18px;color:#14273e;background:#f4f8fc;border-radius:12px}.tf-registry-count{font-size:30px;font-weight:850}.tf-registry-list{display:grid;gap:8px;margin:10px 14px}.tf-registry-user{padding:12px 14px;border:1px solid #dce6f0;background:#f8fbfe;border-radius:12px;display:grid;gap:5px;min-width:0}.tf-registry-user b{font-size:13px;overflow-wrap:anywhere}.tf-registry-user small{font-size:11px;color:#60748d;overflow-wrap:anywhere}.tf-registry-user code{font-size:10px;overflow-wrap:anywhere;color:#49637d}.tf-registry-footer{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px}.tf-registry-note{display:block;color:#6f8299;line-height:1.55;padding:4px 18px 16px}.tf-registry-status{padding:6px 16px;min-height:24px;color:#425c79;font-size:12px}";
@@ -60,10 +60,13 @@ export function mount(root,getToken){
    for(const user of data.users){
     if(!user||typeof user.uid!=="string")continue;
     const item=el("article","tf-registry-user");
-    item.append(el("b","",user.display_name||"Cuenta TaskFlow"),
+    const historical=!user.last_seen_at;
+    item.append(el("b","",user.display_name||(historical?"Cuenta histórica de Firebase":"Cuenta TaskFlow")),
      el("small","",user.email||"Correo no disponible"),
      el("code","","ID: "+user.uid),
-     el("small","","Primera sincronización: "+date(user.first_synced_at)+" · Última conexión confirmada: "+date(user.last_seen_at)));
+     el("small","",historical?
+      "Importada de Firebase: "+date(user.first_synced_at)+" · Sin inicio de sesión posterior confirmado.":
+      "Primera sincronización: "+date(user.first_synced_at)+" · Última conexión confirmada: "+date(user.last_seen_at)));
     list.append(item);
    }
    if(!list.children.length)list.append(el("p","tf-registry-status","No hay cuentas sincronizadas en esta página."));
