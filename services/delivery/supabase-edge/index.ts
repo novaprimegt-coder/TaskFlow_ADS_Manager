@@ -13,12 +13,6 @@ const INTERESTS=["technology","education","sports","food","entertainment","shopp
 function interests(values){
  return Array.isArray(values)?INTERESTS.filter(topic=>values.includes(topic)):[];
 }
-function matchingInterests(target,selected){
- const topics=interests(target);
- return !topics.length||topics.some(topic=>selected.includes(topic));
-}
-// Permite descubrir afinidades cuando el adulto autorizó la personalización
-// pero todavía no tiene historial de clics. Se respetan edad y geografía.
 function interestsForPersonalization(target,selected,verifiedConsentedAge){
  // Campaña segmentada por afinidad: solamente usuarios adultos que
  // consintieron el perfilado y cuentan con una afinidad CONFIRMADA.
@@ -39,21 +33,6 @@ function declaredArea(value){
  const valid=/^[\p{L}\p{M} .'’()-]{0,100}$/u;
  if(!/^[A-Z]{2}$/.test(cc)||cc==="ZZ"||!valid.test(region)||!valid.test(city)||city&&!region)throw Error("BAD_INPUT");
  return {country:cc,region,city,neighborhood:""};
-}
-// V177: coincidencia geográfica SOLO aproximada y efímera desde los encabezados
-// del perímetro de red. Sin GPS, sin formularios ni almacenar la IP o la ciudad.
-// Ante cualquier ausencia o inconsistencia, no se atribuye una ubicación.
-function approximateNetworkArea(req,approved){
- const blank={country:"",region:"",city:"",neighborhood:""};
- if(approved!==true)return blank;
- const countryCode=String(req.headers.get("cf-ipcountry")||"").trim().toUpperCase();
- if(!/^[A-Z]{2}$/.test(countryCode)||["XX","T1","ZZ"].includes(countryCode))return blank;
- const valid=/^[\p{L}\p{M} .'’()-]{1,100}$/u;
- const rawRegion=String(req.headers.get("cf-region")||"").trim();
- const rawCity=String(req.headers.get("cf-ipcity")||"").trim();
- const region=valid.test(rawRegion)?rawRegion:"";
- const city=region&&valid.test(rawCity)?rawCity:"";
- return {country:countryCode,region,city,neighborhood:""};
 }
 const today=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Guatemala",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
  const read=t=>parts.find(x=>x.type===t)?.value||"00";
@@ -91,7 +70,12 @@ async function body(req){
 async function identity(req){
  const m=(req.headers.get("authorization")||"").match(/^Bearer ([^\s]+)$/);
  if(!m)throw Error("NO_SESSION");
- const {payload}=await jwtVerify(m[1],JWKS,{algorithms:["RS256"],audience:PID,issuer:"https://securetoken.google.com/"+PID});
+ let payload;
+ try{
+  ({payload}=await jwtVerify(m[1],JWKS,{
+   algorithms:["RS256"],audience:PID,issuer:"https://securetoken.google.com/"+PID
+  }));
+ }catch(_){throw Error("NO_SESSION")}
  if(!VALID.test(String(payload.sub||"")))throw Error("NO_SESSION");
  return {uid:payload.sub,token:m[1],admin:payload.taskflowAdsAdmin===true};
 }
