@@ -748,8 +748,8 @@ function wire(root){
   else if(action==='preview-close'){const d=btn.closest('dialog');if(d){if(d.close)d.close();else d.remove()}}
   else if(action==='report-refresh')void reports(current,true);
   else if(action==='report-verified-csv')void getVerifiedMetrics(current).then(data=>{
-    const rows=[['Campaña','ID','Objetivo','Impresiones confirmadas (30 días)','Clics confirmados (30 días)','CTR %','Solicitadas','Cupo autorizado','Entregadas desde autorización','Pendientes','Estado','Resultado objetivo','Indicador','Procedencia']];
-    current.campaigns.forEach(c=>{const m=data.campaigns[c.id];rows.push([c.name,c.id,objective[c.objective]||c.objective,m?.impressions??'',m?.clicks??'',m?.ctr??'',m?.requestedImpressions??'',m?.authorizedGoal??'',m?.authorizedGoal?m.deliveredSinceAuthorization:'',m?.authorizedGoal?m.outstandingImpressions:'',impressionStatus(m),goalResult(c,m).value,goalResult(c,m).name,goalResult(c,m).proof])});
+    const rows=[['Campaña','ID','Objetivo','Impresiones confirmadas (30 días)','Clics confirmados (30 días)','CTR %','Solicitadas','Cupo autorizado','Entregadas desde autorización','Pendientes','Crédito al saldo ADS (USD)','Días sin vistas compensados','Crédito por meta incompleta (USD)','Estado','Resultado objetivo','Indicador','Procedencia']];
+    current.campaigns.forEach(c=>{const m=data.campaigns[c.id];rows.push([c.name,c.id,objective[c.objective]||c.objective,m?.impressions??'',m?.clicks??'',m?.ctr??'',m?.requestedImpressions??'',m?.authorizedGoal??'',m?.authorizedGoal?m.deliveredSinceAuthorization:'',m?.authorizedGoal?m.outstandingImpressions:'',m?(Number(m.deliveryCreditCents||0)/100).toFixed(2):'',m?.zeroImpressionDaysCredited??'',m?(Number(m.authorizedGoalCreditCents||0)/100).toFixed(2):'',impressionStatus(m),goalResult(c,m).value,goalResult(c,m).name,goalResult(c,m).proof])});
     csvDownload('taskflow-ads-entrega-confirmada-30-dias.csv',rows);
    }).catch(e=>current.toast('No se pudo exportar entrega verificada: '+(e.message||'Error de conexión')));
    else if(action==='report-csv')void getMetrics(current,false).then(data=>{
