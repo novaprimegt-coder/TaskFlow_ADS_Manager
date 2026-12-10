@@ -9,16 +9,16 @@ const modules=readFileSync(new URL("../../../ads-manager-modules.js",import.meta
 const wallet=readFileSync(new URL("../../../ads-paypal-wallet.js",import.meta.url),"utf8");
 const interfaceHTML=readFileSync(new URL("../../../index.html",import.meta.url),"utf8");
 const viewability=readFileSync(new URL("../viewability_v12.sql",import.meta.url),"utf8");
-function implementation(){
+function implementation(overrides={}){
  const sandbox={
   URL,Response,Request,Headers,AbortController,TextEncoder,TextDecoder,Date,
   console:{warn(){}},crypto:webcrypto,Intl,
   setTimeout,clearTimeout,
   createRemoteJWKSet:()=>({}),jwtVerify:async()=>({payload:{}}),
-  createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}}
+  createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,choose};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -165,7 +165,7 @@ test("presupuesto calcula impresiones de forma idéntica en cliente y servidor",
 
 test("el estado activo distingue aprobación, elegibilidad privada y fechas",()=>{
  const start=interfaceHTML.indexOf("function campaignDeliveryState("),end=interfaceHTML.indexOf("function publicationState(",start);
- const ctx={campaignReady:c=>c.ready!==false,deliveryConflict:()=>'',Date};
+ const ctx={campaignReady:c=>c.ready!==false,deliveryConflict:()=>'',interestDeliveryWarning:()=>'',Date};
  runInNewContext(interfaceHTML.slice(start,end),ctx);
  const c={status:"active",approvalStatus:"approved",start:"2026-12-10"};
  const trial={state:"trial",eligible:true,expiresAt:"2099-01-01T00:00:00Z"};
@@ -176,4 +176,43 @@ test("el estado activo distingue aprobación, elegibilidad privada y fechas",()=
  assert.match(ctx.campaignDeliveryState({...c,end:"2026-12-09"},trial,"2026-12-10"),/Finalizada/);
  assert.match(ctx.campaignDeliveryState(c,null,"2026-12-10"),/confirmando/);
  assert.match(interfaceHTML,/if\(deliveryChanged\)queueMicrotask/);
+});
+
+test("el inventario vacío no se presenta como entrega efectiva y nunca elimina los intereses",async()=>{
+ const {interestInventoryState:inventory}=implementation();
+ function db(count,error=null){
+  return {from(table){assert.equal(table,"taskflow_ads_interest_scores");return {
+   select(fields,opts){assert.equal(opts.head,true);assert.equal(opts.count,"exact");assert.match(fields,/!inner/);return this},
+   in(){return this},gte(){return this},eq(){return this},then(resolve){resolve({count,error})}
+  }}};
+ }
+ assert.equal(await inventory(db(0)),"empty");
+ assert.equal(await inventory(db(2)),"possible");
+ assert.equal(await inventory(db(null,{})),"unknown");
+ const start=interfaceHTML.indexOf("function interestDeliveryWarning("),end=interfaceHTML.indexOf("function refreshInterestAvailability(",start);
+ const ctx={campaignReady:()=>true,deliveryConflict:()=>'',Date};
+ runInNewContext(interfaceHTML.slice(start,end),ctx);
+ const a=interfaceHTML.indexOf("function campaignDeliveryState("),b=interfaceHTML.indexOf("function publicationState(",a);
+ runInNewContext(interfaceHTML.slice(a,b),ctx);
+ const c={status:"active",approvalStatus:"approved",interestTopics:["technology"]};
+ const commercial={eligible:true,state:"trial",expiresAt:"2099-01-01"};
+ assert.match(ctx.campaignDeliveryState(c,commercial,"2026-12-10","empty"),/Sin audiencia por intereses disponible/);
+ assert.equal(c.interestTopics.length,1);
+ assert.match(ctx.campaignDeliveryState({...c,interestTopics:[]},commercial,"2026-12-10","empty"),/entrega habilitada/);
+ assert.match(interfaceHTML,/await window\.TaskFlowADSDialogs\.confirm\('Quitar los intereses/);
+});
+test("motor real: campaña general elegible selecciona el anuncio; cuatro intereses sin consentimiento no lo seleccionan",async()=>{
+ const id="cmp_qa",ad="ad_qa",token="a5b682d1-16bc-4949-98ff-2bc3ad1bb171";
+ const row={campaign_id:id,placement:"entry",delivery_placements:["entry"],creative_placements:{[ad]:"entry"},country:"ALL",region:"",city:"",neighborhood:"",age_min:18,age_max:65,start_date:"2026-01-01",end_date:null,budget_cents:1000000,budget_type:"daily",delivery_strategy:"balanced",frequency_cap:3,budget_distribution:"system",creative_ids:[ad],is_eligible:true,goal_suspended:false,impression_goal:0,billing_state:"trial",billing_trial_expires_at:"2099-01-01T00:00:00Z"};
+ let target=["technology","food","sports","culture"],registered=0;
+ const encode=v=>typeof v==="string"?{stringValue:v}:typeof v==="number"?{integerValue:String(v)}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,v])=>[k,encode(v)]))}};
+ const {choose}=implementation({jwtVerify:async()=>({payload:{sub:"viewer_test"}}),fetch:async()=>new Response(JSON.stringify({fields:Object.fromEntries(Object.entries({campaignId:id,status:"active",approvalStatus:"approved",placement:"entry",country:"ALL",ageMin:18,ageMax:65,start:"2026-01-01",interestTopics:target,ads:[{id:ad,placement:"entry",width:2160}]}).map(([k,v])=>[k,encode(v)]))}),{status:200})});
+ const db={from(table){
+  const result=table==="taskflow_ads_user_profiles"?{data:{declared_age:22,profiling_consent:false},error:null}:table==="taskflow_ads_delivery_campaigns"?{data:[row],error:null}:table==="taskflow_ads_creative_codes"?{data:{ad_code:"123456"},error:null}:{data:[],error:null};
+  return {select(){return this},eq(){return this},or(){return this},in(){return this},not(){return this},limit(){return this},maybeSingle:async()=>result,then(resolve){resolve(result)}}
+ },async rpc(name){if(name==="taskflow_ads_register_international_selection"){registered++;return {data:token,error:null}}return {data:[],error:null}}};
+ const request=()=>new Request("https://example.test/choose",{method:"POST",headers:{Authorization:"Bearer qa"},body:JSON.stringify({placement:"entry",slot:"entry",sessionId:token})});
+ assert.equal((await choose(request(),db)).campaignId,null);assert.equal(registered,0);
+ target=[];const result=await choose(request(),db);
+ assert.equal(result.campaignId,id);assert.equal(result.adId,ad);assert.equal(result.selectionToken,token);assert.equal(registered,1);
 });
