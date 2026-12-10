@@ -3406,6 +3406,7 @@ function ensureSessionReady(user){
      createdAt:firebase.firestore.FieldValue.serverTimestamp(),
      updatedAt:firebase.firestore.FieldValue.serverTimestamp()
     },{merge:true});
+    syncCommercialAccount();
     clearPhotoPreview();$('profilePhotoInput').value='';
     authMsg('Cuenta comercial creada correctamente.','success');
    }else{
@@ -3766,30 +3767,66 @@ async function syncPublicCampaign(c){
  return false;
 }
 
+const CENTRAL_USERS_EMAIL="taskflowgt.oficial@gmail.com";
+function centralUsersAccount(){
+ const auth=fbAuth?.currentUser;
+ return !!currentUser&&!!auth&&currentUser.id===auth.uid&&
+  String(auth.email||"").trim().toLowerCase()===CENTRAL_USERS_EMAIL&&
+  (auth.emailVerified===true||isAdsAdmin===true);
+}
+async function centralUsersToken(){
+ const auth=fbAuth?.currentUser;
+ if(!centralUsersAccount()||!auth)return null;
+ const uid=auth.uid;
+ const result=await auth.getIdTokenResult(true);
+ if(fbAuth?.currentUser?.uid!==uid||currentUser?.id!==uid)return null;
+ const signedEmail=String(result?.claims?.email||"").trim().toLowerCase();
+ if(signedEmail!==CENTRAL_USERS_EMAIL||
+  !(result?.claims?.email_verified===true||result?.claims?.taskflowAdsAdmin===true))return null;
+ return result.token||null;
+}
 function syncAdminNavigation(){
- // No se crea navegación administrativa hasta verificar el token de la sesión.
+ // Control ADS mantiene sus permisos existentes; Usuarios solo cuenta central.
  const settings=document.querySelector('.sidebar .nav-item[data-view="settings"]');
  const existing=document.getElementById('tfAdsAdminNav');
- if(!isAdsAdmin||!currentUser){
-  if(existing)existing.remove();
-  return;
+ const users=document.getElementById('tfAdsCentralUsersNav');
+ if(!settings||!settings.parentElement)return;
+ if(!isAdsAdmin||!currentUser){if(existing)existing.remove()}
+ else if(!existing){
+  const button=document.createElement('button');
+  button.id='tfAdsAdminNav';
+  button.type='button';
+  button.className='nav-item admin-only';
+  button.dataset.view='admin';
+  button.title='Control ADS';
+  button.setAttribute('aria-label','Control ADS');
+  button.innerHTML='<svg class="tf-icon" aria-hidden="true"><use href="#i-admin-shield"></use></svg>';
+  button.addEventListener('click',()=>{if(isAdsAdmin&&currentUser)showView('admin')});
+  settings.parentElement.insertBefore(button,settings);
  }
- if(existing||!settings||!settings.parentElement)return;
+ if(!centralUsersAccount()){if(users)users.remove();return}
+ if(users)return;
  const button=document.createElement('button');
- button.id='tfAdsAdminNav';
+ button.id='tfAdsCentralUsersNav';
  button.type='button';
  button.className='nav-item admin-only';
- button.dataset.view='admin';
- button.title='Control ADS';
- button.setAttribute('aria-label','Control ADS');
- button.innerHTML='<svg class="tf-icon" aria-hidden="true"><use href="#i-admin-shield"></use></svg>';
- button.addEventListener('click',()=>{if(isAdsAdmin&&currentUser)showView('admin')});
+ button.dataset.view='users';
+ button.setAttribute('aria-label','Usuarios');
+ button.innerHTML='<svg class="tf-icon" aria-hidden="true"><use href="#i-users"></use></svg><span>Usuarios</span>';
+ button.addEventListener('click',()=>{if(centralUsersAccount())showView('users')});
  settings.parentElement.insertBefore(button,settings);
 }
 function clearAdminView(){
  const module=$('moduleContent');
  if(module)module.replaceChildren();
  if($('placeholderView')?.classList.contains('active'))showView('overview');
+}
+function syncCommercialAccount(){
+ const owner=fbAuth?.currentUser;
+ if(!owner)return;
+ void import('./taskflow-ads-commercial-sync-v1.js?users=20261209-v1').then(mod=>{
+  if(fbAuth?.currentUser?.uid===owner.uid)mod.start(()=>fbAuth?.currentUser)
+ }).catch(()=>{/* Registro administrativo no bloquea campañas. */});
 }
 function enterApp(){
  syncAdminNavigation();
@@ -3834,6 +3871,7 @@ async function handleAuthState(user){
  if(business?.accountStatus==='suspended'){authMsg('Esta cuenta comercial está suspendida.','error');await fbAuth.signOut();return}
  isAdsAdmin=admin;
  currentUser={id:user.uid,uid:user.uid,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',photoStoragePath:business?.photoStoragePath||''};
+ syncCommercialAccount();
  enterApp();
  if(isAdsAdmin){startAutoApprovalLoop();void autoApproveQueuedCampaigns(true);void loadAdminReview();void recoverAdministrativeDelivery()}
 }
@@ -4078,7 +4116,24 @@ function renderTable(){
 }
 function fmtBytes(v){const n=Number(v)||0;if(!n)return '—';if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(1)+' MB'}
 function moduleEmpty(title,text){return '<div class="module-note"><b>'+escapeHtml(title)+'</b><p>'+escapeHtml(text)+'</p></div>'}
-function renderModule(name){const root=$('moduleContent');if(!root)return;if(window.TaskFlowADSModules?.render?.(name,adsModulesContext()))return;const active=campaigns.filter(c=>c.status==='active'),draft=campaigns.filter(c=>c.status==='draft'),paused=campaigns.filter(c=>c.status==='paused');const daily=active.filter(c=>c.budgetType==='daily').reduce((s,c)=>s+(Number(c.budget)||0),0);const configured=campaigns.reduce((s,c)=>s+(Number(c.budget)||0),0);const formats=new Set(campaigns.map(c=>c.placement).filter(Boolean));
+function renderModule(name){const root=$('moduleContent');if(!root)return;
+ if(name==='users'){
+  if(!centralUsersAccount()){root.replaceChildren();return}
+  root.innerHTML='<section id="tfCentralUsersHubPanel" class="tf-ads-admin-review" aria-label="Usuarios de TaskFlow y TaskFlow ADS"><p class="tf-ads-admin-feedback">Cargando usuarios…</p></section>';
+  const owner=currentUser.id;
+  void import('./taskflow-ads-central-users-v1.js?users=20261209-v1').then(mod=>{
+   if(!centralUsersAccount()||currentUser?.id!==owner||
+    !root.isConnected||$('tfCentralUsersHubPanel')===null)return;
+   mod.mount($('tfCentralUsersHubPanel'),centralUsersToken,
+    ()=>centralUsersAccount()&&currentUser?.id===owner&&
+    !!$('tfCentralUsersHubPanel')?.isConnected&&
+    $('placeholderView')?.classList.contains('active')===true);
+  }).catch(()=>{if(currentUser?.id===owner&&centralUsersAccount()){
+   const hub=$('tfCentralUsersHubPanel');if(hub)hub.textContent='No se pudo cargar la sección Usuarios.'
+  }});
+  return;
+ }
+ if(window.TaskFlowADSModules?.render?.(name,adsModulesContext()))return;const active=campaigns.filter(c=>c.status==='active'),draft=campaigns.filter(c=>c.status==='draft'),paused=campaigns.filter(c=>c.status==='paused');const daily=active.filter(c=>c.budgetType==='daily').reduce((s,c)=>s+(Number(c.budget)||0),0);const configured=campaigns.reduce((s,c)=>s+(Number(c.budget)||0),0);const formats=new Set(campaigns.map(c=>c.placement).filter(Boolean));
  if(name==='audiences'){
    const locMap=new Map();campaigns.forEach(c=>{const k=locationLabel(c);locMap.set(k,(locMap.get(k)||0)+1)});const ages=campaigns.length?campaigns.reduce((a,c)=>[Math.min(a[0],Number(c.ageMin)||18),Math.max(a[1],Number(c.ageMax)||65)],[99,0]):[0,0];const rows=[...locMap.entries()].sort((a,b)=>b[1]-a[1]).map(([loc,count])=>'<div class="module-row"><div><b>'+escapeHtml(loc)+'</b><span>Segmentación geográfica utilizada</span></div><small>'+count+' campaña'+(count===1?'':'s')+'</small><small>Audiencia configurada</small></div>').join('');
    root.innerHTML='<div class="module-kpis"><article class="module-card"><span>Audiencias utilizadas</span><strong>'+locMap.size+'</strong><small>Segmentaciones distintas</small></article><article class="module-card"><span>Campañas segmentadas</span><strong>'+campaigns.length+'</strong><small>Total configurado</small></article><article class="module-card"><span>Rango de edad</span><strong>'+(campaigns.length?ages[0]+'–'+ages[1]:'—')+'</strong><small>Según campañas guardadas</small></article><article class="module-card"><span>Campañas activas</span><strong>'+active.length+'</strong><small>Con distribución habilitada</small></article></div><div class="module-list"><div class="module-list-head"><b>Segmentaciones geográficas</b><span>Datos derivados de tus campañas</span></div>'+(rows||'<div class="empty">Aún no hay audiencias configuradas.</div>')+'</div>';
@@ -4103,7 +4158,7 @@ function renderModule(name){const root=$('moduleContent');if(!root)return;if(win
   +'<div class="tf-ads-admin-intro"><div class="tf-ads-admin-topline"><span class="tf-ads-admin-kicker">TaskFlow ADS · Administración</span><span class="tf-ads-admin-status">Administrador autorizado</span></div><h3>Centro de aprobación</h3><p>Revisa las campañas de los anunciantes y autoriza su publicación en TaskFlow.</p></div>'
   +'<div class="tf-ads-admin-review tf-ads-code-lookup"><div class="tf-ads-admin-review-head"><div><h3>Buscar anuncio por código</h3><p>Escribe los seis dígitos visibles en el anuncio reportado.</p></div></div><form id="tfAdsReportCodeForm" class="tf-ads-code-form"><input id="tfAdsReportCodeInput" type="text" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="000000" aria-label="Código del anuncio"><button type="submit" class="tf-ads-admin-refresh">Buscar</button></form><p id="tfAdsReportCodeResult" class="tf-ads-report-result" aria-live="polite"></p></div>'
   +'<div class="tf-ads-admin-stats"><article class="tf-ads-admin-stat"><span>Pendientes</span><strong id="adminPendingCount">—</strong><small>Por revisar</small></article><article class="tf-ads-admin-stat"><span>Aprobadas</span><strong id="adminApprovedCount">—</strong><small>Revisadas</small></article><article class="tf-ads-admin-stat"><span>Rechazadas</span><strong id="adminRejectedCount">—</strong><small>Revisadas</small></article><article class="tf-ads-admin-stat"><span>Campañas</span><strong id="adminCampaignTotal">—</strong><small>Total registradas</small></article></div>'
-  +'<div class="tf-ads-admin-review"><div class="tf-ads-admin-review-head"><div><h3>Campañas pendientes de aprobación</h3><p>Solo se muestran solicitudes que necesitan una decisión.</p></div><button type="button" class="tf-ads-admin-refresh" id="adminReviewRefresh"><svg class="tf-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Actualizar</button></div><div id="adminReviewList" class="tf-ads-admin-feedback" role="status" aria-live="polite">Consultando campañas...</div></div><div class="tf-ads-admin-review tf-ads-admin-goal-review"><div class="tf-ads-admin-review-head"><div><h3>Solicitudes de impresiones verificadas</h3><p>La autorización exige historial comprobado. No supone ventas ni garantiza tráfico futuro.</p></div></div><div id="adminImpressionList" class="tf-ads-admin-feedback" role="status" aria-live="polite">Consultando solicitudes...</div></div><div id="tfRegisteredUsersPanel" class="tf-ads-admin-review" aria-label="Usuarios de TaskFlow"><p class="tf-ads-admin-feedback">Cargando cuentas verificadas…</p></div></section>';
+  +'<div class="tf-ads-admin-review"><div class="tf-ads-admin-review-head"><div><h3>Campañas pendientes de aprobación</h3><p>Solo se muestran solicitudes que necesitan una decisión.</p></div><button type="button" class="tf-ads-admin-refresh" id="adminReviewRefresh"><svg class="tf-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Actualizar</button></div><div id="adminReviewList" class="tf-ads-admin-feedback" role="status" aria-live="polite">Consultando campañas...</div></div><div class="tf-ads-admin-review tf-ads-admin-goal-review"><div class="tf-ads-admin-review-head"><div><h3>Solicitudes de impresiones verificadas</h3><p>La autorización exige historial comprobado. No supone ventas ni garantiza tráfico futuro.</p></div></div><div id="adminImpressionList" class="tf-ads-admin-feedback" role="status" aria-live="polite">Consultando solicitudes...</div></div></section>';
    $('adminReviewRefresh').addEventListener('click',()=>{void loadAdminReview()});
    $('tfAdsReportCodeForm')?.addEventListener('submit',async event=>{
     event.preventDefault();
@@ -4138,20 +4193,6 @@ function renderModule(name){const root=$('moduleContent');if(!root)return;if(win
     finally{clearTimeout(stop);button.disabled=false}
    });
    watchAdminReview();
-   const registeredAdminUid=currentUser?.id;
-   void import('./taskflow-ads-admin-users-v1.js?registry=20261209-historical-v2').then(module=>{
-    if(!isAdsAdmin||!currentUser||fbAuth?.currentUser?.uid!==registeredAdminUid)return;
-    const panel=$('tfRegisteredUsersPanel');
-    if(!panel||!panel.isConnected)return;
-    module.mount(panel,async()=>{
-     const admin=fbAuth?.currentUser;
-     if(!admin||admin.uid!==registeredAdminUid||!isAdsAdmin||!await getAdminClaim(admin))return null;
-     return admin.getIdToken(true);
-    });
-   }).catch(()=>{
-    const panel=$('tfRegisteredUsersPanel');
-    if(panel)panel.textContent='No se pudo cargar el panel de cuentas. Actualiza la página.';
-   });
  }else root.innerHTML='';
 }
 
@@ -4490,7 +4531,8 @@ async function adminReviewCampaign(ownerUid,id,approve,displayed,silent=false){
  if(!privatelySynced)console.warn('ADS: revisión guardada y sincronización privada pendiente:',id);
  if(!silent)toast(approve?(deliver?'Campaña validada y sincronizada; la entrega depende de usuarios elegibles.':'Campaña validada; requiere activación y archivos válidos.'):'Campaña rechazada.');
 }
-function showView(name){if(name==='admin'&&(!isAdsAdmin||!currentUser))return;disconnectAdminWatch();qa('.nav-item[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===name));qa('.view').forEach(v=>v.classList.remove('active'));if(name==='overview')$('overviewView').classList.add('active');else if(name==='campaigns')$('campaignsView').classList.add('active');else{const map={adsets:['Conjuntos de anuncios','Agrupa conjuntos con presupuesto, audiencia y calendario independientes.'],audiences:['Audiencias','Guarda y aplica segmentaciones a tus campañas.'],creatives:['Creativos','Revisa, previsualiza y edita anuncios.'],reports:['Informes','Eventos publicitarios registrados durante los últimos 30 días.'],conversions:['Medición de resultados','Conecta tu sitio para confirmar visitas, contactos, ventas e instalaciones.'],billing:['Presupuestos','Configura límites de campaña. No son cobros.'],settings:['Configuración','Administra tu perfil comercial y seguridad.'],admin:['Control ADS','Validación automática de campañas y controles de seguridad.']};const x=map[name]||['Módulo','Administrador comercial.'];$('placeholderTitle').textContent=x[0];$('placeholderText').textContent=x[1];renderModule(name);$('placeholderView').classList.add('active')}$('appView').classList.remove('menu-open');syncMenuAccessibility();animateApp();requestAnimationFrame(fitSummaryMetricValues);if(name==='overview'&&currentUser)window.TaskFlowADSOverview?.render?.(adsModulesContext())}
+function showView(name){if(name==='admin'&&(!isAdsAdmin||!currentUser))return;
+ if(name==='users'&&!centralUsersAccount())return;disconnectAdminWatch();qa('.nav-item[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===name));qa('.view').forEach(v=>v.classList.remove('active'));if(name==='overview')$('overviewView').classList.add('active');else if(name==='campaigns')$('campaignsView').classList.add('active');else{const map={adsets:['Conjuntos de anuncios','Agrupa conjuntos con presupuesto, audiencia y calendario independientes.'],audiences:['Audiencias','Guarda y aplica segmentaciones a tus campañas.'],creatives:['Creativos','Revisa, previsualiza y edita anuncios.'],reports:['Informes','Eventos publicitarios registrados durante los últimos 30 días.'],conversions:['Medición de resultados','Conecta tu sitio para confirmar visitas, contactos, ventas e instalaciones.'],billing:['Presupuestos','Configura límites de campaña. No son cobros.'],settings:['Configuración','Administra tu perfil comercial y seguridad.'],admin:['Control ADS','Validación automática de campañas y controles de seguridad.'],users:['Usuarios','Cuentas registradas en TaskFlow y TaskFlow ADS.']};const x=map[name]||['Módulo','Administrador comercial.'];$('placeholderTitle').textContent=x[0];$('placeholderText').textContent=x[1];renderModule(name);$('placeholderView').classList.add('active')}$('appView').classList.remove('menu-open');syncMenuAccessibility();animateApp();requestAnimationFrame(fitSummaryMetricValues);if(name==='overview'&&currentUser)window.TaskFlowADSOverview?.render?.(adsModulesContext())}
 
 function currentBudgetMode(){return qa('input[name="budgetDistribution"]').find(x=>x.checked)?.value||'system'}
 function equalBudgetShares(total,count){
