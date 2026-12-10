@@ -171,3 +171,16 @@ test("publicación aprobada no equivale a entrega autorizada",async()=>{
  assert.match(html,/toast\(result\?result.message:'Campaña pausada.'/);
  assert.match(html,/<span>Entrega habilitada<\/span>/);
 });
+
+test("todos los objetivos aceptan cualquier destino HTTPS sin limitar dominio ni ruta",()=>{
+ const ctx={URL};
+ runInNewContext(functionSource("function validateGoalDestination(","function updateObjectiveExperience("),ctx);
+ for(const goal of ["awareness","traffic","engagement","leads","sales","app"]){
+  for(const url of ["https://example.com/","https://example.com/archivo.pdf","https://wa.me/50212345678","https://t.me/example","https://youtube.com/watch?v=example","https://example.com/app.apk","https://example.com/?q=hola"]){
+   assert.equal(ctx.validateGoalDestination(goal,url),"",goal+" "+url);
+  }
+  for(const url of ["javascript:alert(1)","data:text/html,hello","file:///tmp/a","http://example.com","https://user:pass@example.com","https://localhost",""]){
+   assert.notEqual(ctx.validateGoalDestination(goal,url),"",goal+" "+url);
+  }
+ }
+});

@@ -2612,7 +2612,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <div class="creative-layout">
 <div>
 <div class="field"><label for="adPlacement">Formato de este anuncio</label><select id="adPlacement"><option value="banner">Banner</option><option value="entry">Inicio / ingreso</option><option value="interaction">Bonificado / interacción</option></select><small class="tf-goal-hint">Puedes repetir un formato o elegir otro para cada anuncio.</small></div><div class="field"><label>Nombre del anuncio</label><input id="adName" maxlength="120" placeholder="Ej. Creativo principal"/></div>
-<div class="field"><label id="destinationLabel" for="destination">Página oficial de la marca</label><input id="destination" maxlength="500" placeholder="https://tuempresa.com" type="url" inputmode="url" aria-describedby="destinationHelp"/><small class="tf-goal-hint" id="destinationHelp">Al pulsar el anuncio, se abrirá la página informativa de la marca en otra pestaña.</small><div class="tf-goal-action" id="goalActionPreview"><span>Acción que verá la audiencia</span><b id="goalActionLabel">Conocer la marca</b></div></div>
+<div class="field"><label id="destinationLabel" for="destination">Enlace de destino (HTTPS)</label><input id="destination" maxlength="500" placeholder="https://tuempresa.com" type="url" inputmode="url" aria-describedby="destinationHelp"/><small class="tf-goal-hint" id="destinationHelp">Al pulsar el anuncio, se abrirá el enlace HTTPS que hayas elegido.</small><div class="tf-goal-action" id="goalActionPreview"><span>Acción que verá la audiencia</span><b id="goalActionLabel">Conocer la marca</b></div></div>
 <div class="field"><label>Archivo publicitario</label>
 <div class="upload-zone" id="uploadZone"><input accept="image/jpeg,image/png,image/webp,image/gif" id="creativeFile" type="file" aria-label="Seleccionar archivo publicitario: imagen, GIF o video"/><div><div class="upload-icon"><svg class="tf-icon" aria-hidden="true"><use href="#i-upload"></use></svg></div><b>Seleccionar archivo publicitario</b><span id="uploadHelp">Banner: HD 2400 × 360 px recomendado · Estándar 1200 × 180 px.</span><small id="uploadFormats">JPG · PNG · WEBP · GIF</small><small>Para máxima nitidez, utiliza imágenes originales en PNG o WEBP de alta calidad (o JPG de compresión mínima). No amplíes imágenes pequeñas. Para videos, de 10 segundos a 3 minutos (180 s). Límite: 500 MB por imagen, GIF o video.</small><small>Se aceptan las dos resoluciones indicadas. La calidad real depende del archivo original.</small></div></div>
 <div class="media-status" id="mediaStatus">No se ha seleccionado un archivo.</div>
@@ -4010,28 +4010,24 @@ function objectiveLabel(v){return {awareness:'Reconocimiento',traffic:'Tráfico'
 const OBJECTIVE_ACTIONS=Object.freeze({
  awareness:{cta:'Conocer la marca',label:'Página informativa de la marca',placeholder:'https://marca.com',description:'Visibilidad de marca y acceso a información. No equivale a medir reconocimiento.',hint:'La persona puede conocer la marca; no se registran automáticamente ventas ni alcance.',type:'website'},
  traffic:{cta:'Visitar sitio web',label:'Página web de destino',placeholder:'https://empresa.com/servicios',description:'Dirige visitantes a la página que elijas. No se confunde con una compra.',hint:'Abre una página HTTPS; las visitas externas no se contabilizan sin medición.',type:'website'},
- engagement:{cta:'Participar',label:'Publicación o conversación',placeholder:'https://instagram.com/p/...',description:'Invita a participar en una publicación o conversación verificable.',hint:'Usa una publicación de red social o un enlace de WhatsApp. No registra reacciones automáticamente.',type:'social'},
- leads:{cta:'Solicitar información',label:'Formulario o contacto comercial',placeholder:'https://wa.me/502XXXXXXXX',description:'Lleva a un chat de contacto o formulario para captar interesados.',hint:'Enlaza un formulario o WhatsApp. El sistema no registra clientes potenciales sin integrar el formulario.',type:'contact'},
- sales:{cta:'Comprar ahora',label:'Página para comprar o pagar',placeholder:'https://tienda.com/producto/...',description:'Dirige a producto, carrito o pago. Solo la tienda puede confirmar una compra real.',hint:'Enlaza directamente un producto, carrito o pago. Las compras no se contabilizan sin integrar la tienda.',type:'purchase'},
- app:{cta:'Descargar aplicación',label:'Enlace de la tienda de aplicaciones',placeholder:'https://play.google.com/store/apps/details?id=...',description:'Abre directamente la ficha de descarga de una aplicación.',hint:'Usa Google Play o App Store. Las instalaciones no se miden sin integración.',type:'store'}
+ engagement:{cta:'Participar',label:'Publicación o conversación',placeholder:'https://instagram.com/p/...',description:'Invita a participar mediante el enlace que elijas.',hint:'El destino puede ser cualquier enlace HTTPS. No registra reacciones automáticamente.',type:'social'},
+ leads:{cta:'Solicitar información',label:'Formulario o contacto comercial',placeholder:'https://wa.me/502XXXXXXXX',description:'Invita a solicitar información mediante el enlace que elijas.',hint:'El destino puede ser cualquier enlace HTTPS. Los clientes potenciales requieren medición independiente.',type:'contact'},
+ sales:{cta:'Comprar ahora',label:'Página para comprar o pagar',placeholder:'https://tienda.com/producto/...',description:'Invita a comprar mediante el enlace que elijas. Las compras requieren confirmación externa.',hint:'El destino puede ser cualquier enlace HTTPS. Las compras requieren medición independiente.',type:'purchase'},
+ app:{cta:'Descargar aplicación',label:'Enlace de la tienda de aplicaciones',placeholder:'https://play.google.com/store/apps/details?id=...',description:'Invita a descargar la aplicación mediante el enlace que elijas.',hint:'El destino puede ser cualquier enlace HTTPS. Las instalaciones requieren medición independiente.',type:'store'}
 });
 function goalDetails(goal){return OBJECTIVE_ACTIONS[goal]||OBJECTIVE_ACTIONS.awareness}
 function validateGoalDestination(goal,raw){
- let url;try{url=new URL(String(raw||''))}catch(_){return 'Escribe una URL HTTPS válida para el objetivo '+objectiveLabel(goal)+'.'}
+ let url;try{url=new URL(String(raw||'').trim())}catch(_){return 'Escribe una URL HTTPS válida.'}
  if(url.protocol!=='https:'||url.username||url.password||!url.hostname.includes('.'))return 'El destino debe ser una dirección HTTPS pública y segura.';
- const host=url.hostname.toLowerCase(),path=(url.pathname+url.search).toLowerCase(),type=goalDetails(goal).type;
- if(type==='social'&&!/(^|\.)((facebook|instagram|tiktok|threads|youtube|x|twitter|linkedin|pinterest)\.com|youtu\.be|wa\.me|api\.whatsapp\.com|whatsapp\.com)$/.test(host))return 'Interacción requiere una publicación de red social o un enlace de WhatsApp, no una página general.';
- if(type==='contact'&&!/(^|\.)(wa\.me|whatsapp\.com|api\.whatsapp\.com|forms\.gle|docs\.google\.com|typeform\.com|jotform\.com|tally\.so)$/.test(host)&&!/(contact|contacto|form|consulta|cotiza|lead|solicita|presupuesto)/.test(path))return 'Clientes potenciales requiere WhatsApp o una URL de formulario/contacto. Revisa el destino.';
- if(type==='purchase'&&(!url.pathname||url.pathname==='/'&&!url.search))return 'Ventas requiere una página específica de producto, carrito o pago; no una página de inicio genérica.';
- if(type==='store'&&!/(^|\.)(play\.google\.com|apps\.apple\.com)$/.test(host))return 'Aplicación requiere un enlace directo de Google Play o App Store.';
+ // All objectives accept the same secure web destinations.
  return '';
 }
 function updateObjectiveExperience(){
  const d=goalDetails(objective),box=$('objectiveExplanation'),label=$('destinationLabel'),input=$('destination'),help=$('destinationHelp'),cta=$('goalActionLabel');
  if(box)box.innerHTML='<strong>'+escapeHtml(objectiveLabel(objective))+'</strong><p>'+escapeHtml(d.description)+'</p><small>Acción real: '+escapeHtml(d.cta)+'</small>';
- if(label)label.textContent=d.label;
- if(input)input.placeholder=d.placeholder;
- if(help)help.textContent=d.hint;
+ if(label)label.textContent='Enlace de destino (HTTPS)';
+ if(input)input.placeholder='https://ejemplo.com';
+ if(help)help.textContent='Puedes usar cualquier enlace web HTTPS: sitio, red social, tienda, formulario, mensajería o descarga. El objetivo no restringe el destino. Las conversiones externas requieren medición independiente.';
  if(cta)cta.textContent=d.cta;
  qa('#objectiveGrid .choice').forEach(x=>{const selected=x.dataset.objective===objective;x.classList.toggle('active',selected);x.setAttribute('aria-pressed',String(selected))});
 }
