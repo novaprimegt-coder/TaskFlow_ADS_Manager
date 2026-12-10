@@ -2447,7 +2447,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <label for="profilePhotoInput">Foto de perfil de usuario o empresa <span class="tf-ads-photo-required">(obligatoria)</span></label>
 <div class="tf-ads-profile-photo-picker">
 <span class="tf-ads-photo-preview" id="profilePhotoPreview" aria-hidden="true"><svg class="tf-icon"><use href="#i-image"></use></svg></span>
-<div class="tf-ads-photo-picker-copy"><input accept="image/jpeg,image/png,image/webp" id="profilePhotoInput" type="file" aria-describedby="profilePhotoHelp" required/><small id="profilePhotoHelp">JPG, PNG o WebP · máximo 5 MB. Será la imagen mostrada en tu cuenta.</small></div>
+<div class="tf-ads-photo-picker-copy"><input accept="image/jpeg,image/png,image/webp" id="profilePhotoInput" type="file" aria-describedby="profilePhotoHelp" required/><small id="profilePhotoHelp">JPG, PNG o WebP · máximo 20 MB. Se optimiza para tu perfil comercial.</small></div>
 </div>
 </div>
 <div class="field"><label>Correo electrónico</label><input autocomplete="email" id="email" maxlength="160" placeholder="correo@empresa.com" type="email"/></div>
@@ -3116,6 +3116,10 @@ function readJSON(key,fallback){try{const v=localStorage.getItem(key);return v?J
 // V14: conservamos creativos seleccionados mientras la campaña sigue como borrador.
 // IndexedDB es local al navegador: Firestore sincroniza datos, NO estos archivos binarios.
 const ADS_DRAFT_DB='tf_ads_draft_files_v1';
+let mediaDraftId=null,mediaSelectionBusy=false,mediaSaveBusy=false,mediaUnsaved=false;
+function mediaEditorBusy(){return mediaSelectionBusy||mediaSaveBusy}
+function setMediaEditorLock(locked){for(const el of qa('#campaignForm input, #campaignForm select, #campaignForm textarea, #campaignForm button, .steps button, #backBtn')){if(locked){if(!el.disabled){el.disabled=true;el.dataset.tfMediaLocked='1'}}else if(el.dataset.tfMediaLocked==='1'){delete el.dataset.tfMediaLocked;el.disabled=false}}}
+function mediaEditorCampaignId(){return editingId||mediaDraftId||(mediaDraftId=makeId())}
 function draftMediaKey(campaignId,adId){return (currentUser?.id||'guest')+'/'+campaignId+'/'+adId}
 function openDraftMediaDB(){return new Promise((resolve,reject)=>{
  if(!window.indexedDB){reject(new Error('Este navegador no admite almacenamiento de archivos de borrador.'));return}
@@ -3125,19 +3129,15 @@ function openDraftMediaDB(){return new Promise((resolve,reject)=>{
  req.onblocked=()=>reject(new Error('El almacenamiento local está bloqueado.'));
 })}
 async function storeDraftMedia(campaignId,ads){
+ const uid=currentUser?.id;if(!uid)throw new Error('Inicia sesión para conservar el archivo.');
+ const blobs=ads.filter(a=>a._blob instanceof Blob);
+ if(!blobs.length)return true;
  const db=await openDraftMediaDB();
  try{return await new Promise((resolve,reject)=>{
   const tx=db.transaction('files','readwrite'),store=tx.objectStore('files');
-  const prefix=(currentUser?.id||'guest')+'/'+campaignId+'/';
-  const keep=new Set(ads.filter(a=>a._blob instanceof Blob||a.pendingMediaLocal).map(a=>draftMediaKey(campaignId,a.id)));
-  const keys=store.getAllKeys();keys.onsuccess=()=>{
-   for(const key of keys.result){if(String(key).startsWith(prefix)&&!keep.has(key))store.delete(key)}
-   for(const a of ads){if(a._blob instanceof Blob)store.put(a._blob,draftMediaKey(campaignId,a.id))}
-  };
-  keys.onerror=()=>reject(keys.error||new Error('Error al recuperar archivos del borrador.'));
+  for(const a of blobs)store.put(a._blob,uid+'/'+campaignId+'/'+a.id);
   tx.oncomplete=()=>resolve(true);
-  tx.onerror=()=>reject(tx.error||new Error('No se pudo conservar el archivo seleccionado.'));
-  tx.onabort=()=>reject(tx.error||new Error('No se pudo conservar el archivo seleccionado.'));
+  tx.onerror=tx.onabort=()=>reject(tx.error||new Error('No se pudo conservar el archivo seleccionado.'));
  })}finally{db.close()}
 }
 async function restoreDraftMedia(campaignId,ads){
@@ -3224,7 +3224,7 @@ async function getBusiness(uid){
   const raw=await response.json();
   if(!raw||typeof raw.fields!=='object')throw Object.assign(new Error('Respuesta de perfil inválida.'),{code:'ads/profile-invalid'});
   const data={};
-  for(const key of ['ownerUid','ownerName','ownerEmail','businessName','accountStatus','profilePhotoURL','photoStoragePath','country']){
+  for(const key of ['ownerUid','ownerName','ownerEmail','businessName','accountStatus','profilePhotoURL','photoStoragePath','profilePhotoData','country']){
    const field=raw.fields[key];
    if(field&&typeof field.stringValue==='string')data[key]=field.stringValue;
   }
@@ -3250,41 +3250,58 @@ async function getAdminClaim(user){
 /* Foto de cuenta comercial: mismo almacenamiento Firebase Storage de ADS.
    La foto no se coloca en almacenamiento local, ni se envía a anuncios. */
 const ADS_PROFILE_IMAGE_TYPES=Object.freeze({'image/jpeg':'jpg','image/png':'png','image/webp':'webp'});
-const ADS_PROFILE_PHOTO_MAX=5*1024*1024;
+const ADS_PROFILE_PHOTO_MAX=20*1024*1024;
+const ADS_PROFILE_DATA_LIMIT=180000;
+let profilePhotoBusy=false,profilePhotoRenderSequence=0;
 let profilePreviewObjectUrl='';
 function photoFileError(file){
  if(!(file instanceof File))return 'Selecciona una foto de perfil para crear la cuenta.';
  if(!Object.prototype.hasOwnProperty.call(ADS_PROFILE_IMAGE_TYPES,file.type))
   return 'La foto debe ser JPG, PNG o WebP.';
  if(file.size<1||file.size>ADS_PROFILE_PHOTO_MAX)
-  return 'La foto no puede superar 5 MB.';
+  return 'La foto no puede superar 20 MB.';
  return '';
 }
-async function validatePhotoPixels(file){
+async function decodeProfileImage(file){
  const err=photoFileError(file);if(err)throw Error(err);
- let image=null;
+ if(typeof createImageBitmap==='function'){
+  try{return await withDeadline(createImageBitmap(file),10000,'No se pudo decodificar la foto.')}catch(_){}
+ }
+ const objectUrl=URL.createObjectURL(file);
+ try{return await withDeadline(new Promise((resolve,reject)=>{
+  const picture=new Image();picture.onload=()=>resolve(picture);
+  picture.onerror=()=>reject(Error('No se pudo abrir esta imagen.'));picture.src=objectUrl;
+ }),12000,'No se pudo leer la foto a tiempo.')}finally{URL.revokeObjectURL(objectUrl)}
+}
+function profileImageSize(image){
+ const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height;
+ if(width<96||height<96||width>12000||height>12000)throw Error('La foto debe medir entre 96 y 12,000 píxeles por lado.');
+ return {width,height};
+}
+async function validatePhotoPixels(file){
+ const image=await decodeProfileImage(file);
+ try{profileImageSize(image);return true}finally{image.close?.()}
+}
+function safeProfilePhotoData(value){
+ return typeof value==='string'&&value.length<=ADS_PROFILE_DATA_LIMIT&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:'';
+}
+async function optimizeProfilePhoto(file){
+ const image=await decodeProfileImage(file);
  try{
-  if(typeof createImageBitmap==='function'){
-   image=await createImageBitmap(file);
-   if(image.width<96||image.height<96||image.width>12000||image.height>12000)
-    throw Error('Selecciona una imagen de al menos 96 × 96 píxeles.');
-   return true;
+  const {width,height}=profileImageSize(image);
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+  if(!ctx)throw Error('No se pudo preparar la foto.');
+  for(const edge of [512,384,256]){
+   const ratio=Math.min(1,edge/Math.max(width,height));
+   canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio));
+   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.drawImage(image,0,0,canvas.width,canvas.height);
+   for(const quality of [0.86,0.72,0.58]){
+    const data=safeProfilePhotoData(canvas.toDataURL('image/jpeg',quality));if(data)return data;
+   }
   }
-  // Compatibilidad con navegadores sin createImageBitmap.
-  await new Promise((resolve,reject)=>{
-   const objectUrl=URL.createObjectURL(file),picture=new Image();
-   picture.onload=()=>{
-    const valid=picture.naturalWidth>=96&&picture.naturalHeight>=96&&
-     picture.naturalWidth<=12000&&picture.naturalHeight<=12000;
-    URL.revokeObjectURL(objectUrl);
-    valid?resolve():reject(Error('La foto debe medir al menos 96 × 96 píxeles.'));
-   };
-   picture.onerror=()=>{URL.revokeObjectURL(objectUrl);reject(Error('No se pudo abrir esta imagen.'))};
-   picture.src=objectUrl;
-  });
-  return true;
- }catch(err){throw Error(err?.message||'El archivo no es una imagen válida.')}
- finally{try{image?.close?.()}catch(_){}}
+  throw Error('No se pudo optimizar la foto para el perfil.');
+ }finally{image.close?.()}
 }
 function clearPhotoPreview(){
  if(profilePreviewObjectUrl){URL.revokeObjectURL(profilePreviewObjectUrl);profilePreviewObjectUrl=''}
@@ -3306,32 +3323,57 @@ async function showPhotoPreview(file){
   authMsg('');
  }catch(e){authMsg(e?.message||'La imagen no es válida.','error');$('profilePhotoInput').value=''}
 }
-async function uploadAccountPhoto(uid,file){
- if(!fbStorage||!fbAuth?.currentUser||fbAuth.currentUser.uid!==uid)
-  throw Error('No se pudo verificar el acceso para subir la foto.');
- await validatePhotoPixels(file);
- const ext=ADS_PROFILE_IMAGE_TYPES[file.type];
- // Sigue exactamente la estructura autorizada para archivos ADS por propietario.
- const storagePath='ads/'+uid+'/profile/avatar/profile_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)+'.'+ext;
- const target=fbStorage.ref(storagePath);
- const snapshot=await target.put(file,{contentType:file.type,cacheControl:'private,max-age=3600'});
- const photoURL=await snapshot.ref.getDownloadURL();
- if(!/^https:\/\//i.test(photoURL))throw Error('No se obtuvo una dirección segura de la foto.');
- return {photoURL,photoStoragePath:storagePath};
+// Avatar comercial privado: se guarda en el perfil ADS, sin depender de Storage.
+async function saveCommercialPhoto(uid,data,createFields=null){
+ const user=fbAuth?.currentUser;
+ if(!user||user.uid!==uid||!safeProfilePhotoData(data))throw Error('No se pudo verificar la sesión o la foto.');
+ const ref=businessRef(uid),existing=await getBusiness(uid);
+ if(fbAuth?.currentUser?.uid!==uid)throw Error('La sesión cambió.');
+ const fields={profilePhotoData:data};
+ if(!existing)Object.assign(fields,createFields||{ownerUid:uid,ownerName:user.displayName||user.email||'Usuario',ownerEmail:user.email||'',businessName:currentUser?.company||'Cuenta comercial',country:'GT',accountStatus:'active'});
+ const payload={...fields,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
+ if(!existing)payload.createdAt=firebase.firestore.FieldValue.serverTimestamp();
+ let writeError;
+ try{await withDeadline(existing?ref.update(payload):ref.set(payload,{merge:true}),8500,'El guardado SDK no respondió.')}
+ catch(error){
+  writeError=error;
+  const token=await withDeadline(user.getIdToken(),8000,'No se pudo verificar la sesión.');
+  if(fbAuth?.currentUser?.uid!==uid)throw Error('La sesión cambió.');
+  const url=new URL('https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(FIREBASE_CONFIG.projectId)+'/databases/(default)/documents/users/'+encodeURIComponent(uid)+'/adsManager/business');
+  Object.keys(fields).forEach(key=>url.searchParams.append('updateMask.fieldPaths',key));
+  url.searchParams.set('currentDocument.exists',String(!!existing));
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+   const response=await fetch(url.href,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({fields:Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,{stringValue:String(value)}]))}),cache:'no-store',signal:controller.signal});
+   if(!response.ok)throw Error('El servidor no confirmó el guardado de la foto.');
+   writeError=null;
+  }catch(e){writeError=e}finally{clearTimeout(timer)}
+ }
+ let verified=null;
+ try{verified=await getBusiness(uid)}catch(e){if(!writeError)writeError=e}
+ if(fbAuth?.currentUser?.uid!==uid)throw Error('La sesión cambió.');
+ if(verified?.profilePhotoData!==data)throw Error(writeError?.message||'No se pudo confirmar la foto guardada. Inténtalo nuevamente.');
+ return true;
 }
 function renderBusinessAvatar(){
  const user=currentUser;if(!user)return;
  const company=clean(user.company),owner=clean(user.name),label=company&&company!=='Cuenta comercial'?company:owner||'Cuenta comercial';
  $('sidebarAccountTitle').textContent=label;
  $('sidebarAccountSubtitle').textContent=owner&&owner!==label?owner:'TaskFlow ADS · cuenta comercial';
- const url=user.profilePhotoURL||'';
- const image=$('sidebarProfileImage'),fallback=$('sidebarProfileFallback');
+ const url=safeProfilePhotoData(user.profilePhotoData)||user.profilePhotoURL||'';
+ const image=$('sidebarProfileImage'),fallback=$('sidebarProfileFallback'),sequence=++profilePhotoRenderSequence;
  fallback.textContent=initials(label,user.email);
  image.hidden=true;fallback.hidden=false;
- image.onerror=()=>{image.hidden=true;fallback.hidden=false};
- if(/^https:\/\//i.test(url)){
-  image.onload=()=>{if(currentUser===user){image.hidden=false;fallback.hidden=true}};
-  image.src=url;
+ let retries=0;
+ const current=()=>currentUser?.id===user.id&&sequence===profilePhotoRenderSequence;
+ image.onload=()=>{if(current()){image.hidden=false;fallback.hidden=true}};
+ image.onerror=()=>{
+  if(!current())return;
+  if(/^https:\/\//i.test(url)&&retries++<2){setTimeout(()=>{if(current()){image.removeAttribute('src');image.src=url}},700*retries);return}
+  image.hidden=true;fallback.hidden=false;
+ };
+ if(safeProfilePhotoData(url)||/^https:\/\//i.test(url)){
+  image.src=url;if(image.complete&&image.naturalWidth>0&&current()){image.hidden=false;fallback.hidden=true}
  }else image.removeAttribute('src');
 }
 function syncMenuAccessibility(){
@@ -3341,24 +3383,22 @@ function syncMenuAccessibility(){
  btn.title=opened?'Cerrar menú':'Abrir menú';
 }
 async function updateSidebarProfilePhoto(file){
- if(!currentUser||!fbAuth?.currentUser||fbAuth.currentUser.uid!==currentUser.id)return;
- const button=$('sidebarPhotoButton'),owner=currentUser.id;button.disabled=true;
+ if(profilePhotoBusy||!currentUser||fbAuth?.currentUser?.uid!==currentUser.id)return;
+ const button=$('sidebarPhotoButton'),input=$('sidebarPhotoInput'),owner=currentUser.id;
+ profilePhotoBusy=true;button.disabled=true;button.setAttribute('aria-busy','true');
+ button.title='Guardando foto de perfil…';
  try{
-  const photo=await uploadAccountPhoto(owner,file);
-  if(!fbAuth?.currentUser||fbAuth.currentUser.uid!==owner)throw Error('La sesión cambió.');
-  await businessRef(owner).set({
-   profilePhotoURL:photo.photoURL,photoStoragePath:photo.photoStoragePath,
-   updatedAt:firebase.firestore.FieldValue.serverTimestamp()
-  },{merge:true});
-  await fbAuth.currentUser.updateProfile({photoURL:photo.photoURL});
+  const data=await optimizeProfilePhoto(file);
+  if(currentUser?.id!==owner||fbAuth?.currentUser?.uid!==owner)throw Error('La sesión cambió.');
+  toast('Guardando foto de perfil…');
+  await saveCommercialPhoto(owner,data);
   if(currentUser?.id===owner){
-   currentUser.profilePhotoURL=photo.photoURL;
-   currentUser.photoStoragePath=photo.photoStoragePath;
+   currentUser.profilePhotoData=data;
    renderBusinessAvatar();
-   toast('Foto de perfil actualizada.');
+   toast('Foto de perfil guardada y verificada.');
   }
- }catch(err){toast(err?.message||'No se pudo actualizar la foto.')}
- finally{button.disabled=false;$('sidebarPhotoInput').value=''}
+ }catch(err){toast((err?.message||'No se pudo actualizar la foto.')+' La foto anterior se conserva.')}
+ finally{profilePhotoBusy=false;button.disabled=false;button.removeAttribute('aria-busy');button.title='Actualizar foto de perfil';input.value=''}
 }
 
 function setAuthMode(mode){resetPasswordVisibility();const reg=mode==='register';$('loginTab').classList.toggle('active',!reg);$('registerTab').classList.toggle('active',reg);$('loginTab').setAttribute('aria-selected',String(!reg));$('registerTab').setAttribute('aria-selected',String(reg));$('nameField').hidden=!reg;$('companyField').hidden=!reg;$('profilePhotoField').hidden=!reg;$('profilePhotoInput').required=reg;$('confirmField').hidden=!reg;if(!reg){$('profilePhotoInput').value='';clearPhotoPreview()}$('authSubmit').textContent=reg?'Crear cuenta':'Iniciar sesión';$('authForm').dataset.mode=reg?'register':'login';$('password').autocomplete=reg?'new-password':'current-password';window.TaskFlowGooey?.go(reg?1:0);authMsg('')}
@@ -3380,33 +3420,27 @@ function ensureSessionReady(user){
   const email=clean($('email').value).toLowerCase(),pass=$('password').value||'';
   if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){authMsg('Ingresa un correo válido.','error');return}
   if(pass.length<8){authMsg('La contraseña debe tener al menos 8 caracteres.','error');return}
-  let name='',company='',profilePhotoFile=null;
+  let name='',company='',profilePhotoFile=null,preparedProfilePhoto='';
   if(mode==='register'){
    name=clean($('fullName').value);company=clean($('companyName').value);
    if(!name||!company){authMsg('Completa el nombre y la empresa.','error');return}
    profilePhotoFile=$('profilePhotoInput').files?.[0]||null;
-   try{await validatePhotoPixels(profilePhotoFile)}catch(err){authMsg(err.message,'error');return}
+   try{preparedProfilePhoto=await optimizeProfilePhoto(profilePhotoFile)}catch(err){authMsg(err.message,'error');return}
    if(pass!==$('confirmPassword').value){authMsg('Las contraseñas no coinciden.','error');return}
   }
   if(!fbAuth||!fbDb){authMsg('No fue posible conectar con el servicio de cuentas. Verifica la conexión e inténtalo nuevamente.','error');return}
   const submit=$('authSubmit'),initialSubmitText=submit.textContent;submit.disabled=true;submit.textContent=mode==='login'?'Verificando acceso…':'Creando cuenta…';
-  let resolveGate=null,created=false,createdAccount=null,createdPhotoPath='';
+  let resolveGate=null,created=false,createdAccount=null,commercialSaved=false;
   if(mode==='register')registrationGate=new Promise(resolve=>{resolveGate=resolve});
   try{
    if(mode==='register'){
     const cred=await fbAuth.createUserWithEmailAndPassword(email,pass);
     created=true;createdAccount=cred.user;
-    const photo=await uploadAccountPhoto(cred.user.uid,profilePhotoFile);
-    createdPhotoPath=photo.photoStoragePath;
-    await cred.user.updateProfile({displayName:name,photoURL:photo.photoURL});
-    await businessRef(cred.user.uid).set({
-     ownerUid:cred.user.uid,ownerName:name,ownerEmail:email,businessName:company,
-     profilePhotoURL:photo.photoURL,photoStoragePath:photo.photoStoragePath,
-     country:'GT',accountStatus:'active',
-     createdAt:firebase.firestore.FieldValue.serverTimestamp(),
-     updatedAt:firebase.firestore.FieldValue.serverTimestamp()
-    },{merge:true});
-    syncCommercialAccount();
+    await saveCommercialPhoto(cred.user.uid,preparedProfilePhoto,{ownerUid:cred.user.uid,ownerName:name,ownerEmail:email,businessName:company,country:'GT',accountStatus:'active'});
+    commercialSaved=true;
+    try{await withDeadline(cred.user.updateProfile({displayName:name}),8000,'Nombre de cuenta pendiente.')}catch(e){console.warn('Nombre de autenticación pendiente:',e?.message)}
+    
+syncCommercialAccount();
     clearPhotoPreview();$('profilePhotoInput').value='';
     authMsg('Cuenta comercial creada correctamente.','success');
    }else{
@@ -3417,7 +3451,7 @@ function ensureSessionReady(user){
      await ensureSessionReady(credential.user||fbAuth.currentUser);
    }
   }catch(err){
-   if(mode==='register'&&created){
+   if(mode==='register'&&created&&!commercialSaved){
     // No conservar una cuenta recién creada cuando la foto requerida o el
     // registro empresarial no se pudieron completar.
     let rolledBack=false;
@@ -3834,6 +3868,7 @@ function enterApp(){
  $('authView').hidden=true;$('appView').hidden=false;$('topCompany').textContent=currentUser.company;$('accountName').textContent=currentUser.name;$('accountEmail').textContent=currentUser.email;$('accountInitials').textContent=initials(currentUser.name,currentUser.email);renderBusinessAvatar();loadCampaigns();void loadCommercialStatus(true);animateApp()
 }
 async function logout(){
+ if(mediaEditorBusy()||mediaUnsaved||profilePhotoBusy){toast('Guarda los archivos pendientes antes de cerrar sesión.');return}
  if(!fbAuth)return;
  try{
   await fbAuth.signOut();
@@ -3870,7 +3905,7 @@ async function handleAuthState(user){
  if(!isCurrent())return;
  if(business?.accountStatus==='suspended'){authMsg('Esta cuenta comercial está suspendida.','error');await fbAuth.signOut();return}
  isAdsAdmin=admin;
- currentUser={id:user.uid,uid:user.uid,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',photoStoragePath:business?.photoStoragePath||''};
+ currentUser={id:user.uid,uid:user.uid,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',profilePhotoData:safeProfilePhotoData(business?.profilePhotoData),photoStoragePath:business?.photoStoragePath||''};
  syncCommercialAccount();
  enterApp();
  if(isAdsAdmin){startAutoApprovalLoop();void autoApproveQueuedCampaigns(true);void loadAdminReview();void recoverAdministrativeDelivery()}
@@ -4580,14 +4615,16 @@ function renderAdDraftList(){
  renderBudgetAllocation();
 }
 async function loadAdDraftEditor(id){
+ if(mediaEditorBusy())return;
  if(currentAdDraftId&&currentAdDraftId!==id)commitCurrentAd();const a=adDrafts.find(x=>x.id===id);if(!a)return;
  currentAdDraftId=id;$('adName').value=a.name||'';$('destination').value=a.destination||'';updateObjectiveExperience();$('sound').value=String(!!a.sound);pendingMedia=a._blob?{blob:a._blob,meta:a.mediaMeta}:null;existingMediaMeta=a.mediaMeta||null;updateCreativeRules(false);
  if(a._blob){showPreviewBlob(a._blob,a.mediaMeta);setMediaStatus('Archivo listo · '+(a.mediaMeta?.name||'Creativo'),'ok')}
- else if(a.src&&a.mediaMeta){showPreviewUrl(a.src,a.mediaMeta);setMediaStatus('Creativo sincronizado · '+(a.mediaMeta?.name||'Archivo'),'ok')}
+ else if(a.src&&a.mediaMeta&&!a.pendingMediaLocal){showPreviewUrl(a.src,a.mediaMeta);setMediaStatus('Creativo sincronizado · '+(a.mediaMeta?.name||'Archivo'),'ok')}
  else{clearPreview();setMediaStatus(a.pendingMediaLocal?'El archivo se guardó en otro navegador o ya no está disponible. Selecciónalo de nuevo para publicar.':'No se ha seleccionado un archivo.',a.pendingMediaLocal?'error':'')}
  updateSoundVisibility();renderAdDraftList();review()
 }
 async function addCampaignAd(){
+ if(mediaEditorBusy())return;
  commitCurrentAd();
  if(adDrafts.length>=12){toast('Una campaña admite un máximo de 12 anuncios.');return}
  const a=newAdDraft(adDrafts.length);adDrafts.push(a);await loadAdDraftEditor(a.id);toast('Anuncio añadido a la campaña.');
@@ -4595,8 +4632,9 @@ async function addCampaignAd(){
 async function removeCampaignAd(){
  if(adDrafts.length<=1){toast('La campaña debe conservar al menos un anuncio.');return}
  const a=currentAdDraft();if(!a)return;
+ if(mediaEditorBusy()||!confirm('¿Quitar este anuncio de la campaña? El archivo remoto se conservará.'))return;
  const idx=adDrafts.findIndex(x=>x.id===a.id);
- // La eliminación remota se realiza solo después de guardar la campaña.
+ mediaUnsaved=true;
  adDrafts.splice(idx,1);
  const next=adDrafts[Math.min(idx,adDrafts.length-1)];
  currentAdDraftId=null;await loadAdDraftEditor(next.id);toast('Anuncio eliminado de la campaña.');
@@ -4612,14 +4650,58 @@ function updateCreativeRules(resetFile=false){
 function updateSoundVisibility(){const meta=pendingMedia?.meta||existingMediaMeta;$('soundField').hidden=!(meta&&meta.kind==='video')}
 function setMediaStatus(text,type=''){$('mediaStatus').textContent=text;$('mediaStatus').className='media-status'+(type?' '+type:'')}
 function clearPreview(){if(currentPreviewUrl){URL.revokeObjectURL(currentPreviewUrl);currentPreviewUrl=null}$('mediaFrame').innerHTML='<div class="media-placeholder">Vista previa del creativo.<br>El sistema valida formato, dimensiones y duración antes de guardar.</div>'}
-async function inspectMedia(file){const p=selectedPlacement(),spec=placementSpecs[p],type=file.type||'';const isVideo=type.startsWith('video/'),isImage=type.startsWith('image/');if(!isVideo&&!isImage)throw new Error('Formato no permitido.');if(p==='banner'&&isVideo)throw new Error('Banner no acepta videos. Solo imagen o GIF.');const allowed=spec.accept.split(',');if(!allowed.includes(type))throw new Error('Formato no permitido para este tipo de anuncio.');const url=URL.createObjectURL(file);try{if(isVideo){const info=await new Promise((resolve,reject)=>{const v=document.createElement('video');v.preload='metadata';v.src=url;v.onloadedmetadata=()=>resolve({width:v.videoWidth,height:v.videoHeight,duration:v.duration});v.onerror=()=>reject(new Error('No fue posible leer el video.'))});if(!creativeSizeAllowed(info.width,info.height,spec))throw new Error('Medida inválida. Usa '+spec.hdWidth+' × '+spec.hdHeight+' px (HD) o '+spec.width+' × '+spec.height+' px (estándar).');if(!Number.isFinite(info.duration)||info.duration<9.95||info.duration>180.05)throw new Error('Duración inválida: el video debe durar entre 10 segundos y 3 minutos (180 segundos).');return {kind:'video',mime:type,name:file.name,width:info.width,height:info.height,duration:info.duration,size:file.size}}else{const info=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve({width:img.naturalWidth,height:img.naturalHeight});img.onerror=()=>reject(new Error('No fue posible leer la imagen.'));img.src=url});if(!creativeSizeAllowed(info.width,info.height,spec))throw new Error('Medida inválida. Usa '+spec.hdWidth+' × '+spec.hdHeight+' px (HD) o '+spec.width+' × '+spec.height+' px (estándar).');return {kind:'image',mime:type,name:file.name,width:info.width,height:info.height,duration:null,size:file.size}}}finally{URL.revokeObjectURL(url)}}
-async function handleCreativeFile(file){
- if(!file)return;if(file.size>MEDIA_MAX_BYTES){setMediaStatus('El archivo supera el tamaño máximo permitido de 500 MB.','error');$('creativeFile').value='';return}setMediaStatus('Validando archivo...','');
+function probeCreativeMedia(url,isVideo,timeoutMs=25000){
+ return new Promise((resolve,reject)=>{
+  const el=document.createElement(isVideo?'video':'img');
+  let finished=false;
+  const done=(error,info)=>{
+   if(finished)return;finished=true;clearTimeout(timer);
+   el.onload=el.onerror=el.onloadedmetadata=null;
+   el.removeAttribute('src');if(isVideo)try{el.load()}catch(_){}
+   if(error)reject(error);else resolve(info);
+  };
+  const timer=setTimeout(()=>done(new Error('No se pudo leer el archivo a tiempo.')),timeoutMs);
+  el.onerror=()=>done(new Error('No fue posible leer el archivo multimedia.'));
+  if(isVideo){el.preload='metadata';el.onloadedmetadata=()=>done(null,{width:el.videoWidth,height:el.videoHeight,duration:el.duration})}
+  else el.onload=()=>done(null,{width:el.naturalWidth,height:el.naturalHeight,duration:null});
+  el.src=url;if(isVideo)el.load();
+ });
+}
+async function inspectMedia(file,placement=selectedPlacement()){
+ const spec=placementSpecs[placement],type=file.type||'',isVideo=type.startsWith('video/');
+ if(!spec||!spec.accept.split(',').includes(type))throw new Error('Formato no permitido para este tipo de anuncio.');
+ if(!file.size||file.size>MEDIA_MAX_BYTES)throw new Error('El archivo está vacío o supera el límite de 500 MB.');
+ const url=URL.createObjectURL(file);
  try{
-   const meta=await inspectMedia(file);pendingMedia={blob:file,meta};existingMediaMeta=null;
-   const a=currentAdDraft();if(a){a.mediaMeta=meta;a._blob=file;a.pendingMediaLocal=true;a.updatedAt=now()}
-   showPreviewBlob(file,meta);const spec=placementSpecs[selectedPlacement()],quality=meta.width===spec.hdWidth&&meta.height===spec.hdHeight?'HD: resolución verificada':'Estándar: para mayor definición utiliza la resolución HD';setMediaStatus('Archivo válido · '+quality+' · '+meta.width+'×'+meta.height+(meta.kind==='video'?' · '+meta.duration.toFixed(2)+' s':'')+' · '+meta.name,'ok');updateSoundVisibility();renderAdDraftList();review()
- }catch(err){pendingMedia=null;$('creativeFile').value='';clearPreview();setMediaStatus(err.message||'Archivo inválido.','error');updateSoundVisibility()}
+  const info=await probeCreativeMedia(url,isVideo);
+  if(!creativeSizeAllowed(info.width,info.height,spec))throw new Error('Medida inválida. Usa '+spec.hdWidth+' × '+spec.hdHeight+' px (HD) o '+spec.width+' × '+spec.height+' px (estándar).');
+  if(isVideo&&(!Number.isFinite(info.duration)||info.duration<9.95||info.duration>180.05))throw new Error('Duración inválida: el video debe durar entre 10 segundos y 3 minutos (180 segundos).');
+  return {kind:isVideo?'video':'image',mime:type,name:file.name,width:info.width,height:info.height,duration:info.duration,size:file.size};
+ }finally{URL.revokeObjectURL(url)}
+}
+function creativeFitsPlacement(meta,placement){
+ const spec=placementSpecs[placement];return !!(meta&&spec&&spec.accept.split(',').includes(meta.mime)&&creativeSizeAllowed(meta.width,meta.height,spec)&&(meta.kind!=='video'||(Number.isFinite(meta.duration)&&meta.duration>=9.95&&meta.duration<=180.05)));
+}
+async function handleCreativeFile(file){
+ if(!file||mediaEditorBusy())return;
+ const ad=currentAdDraft(),uid=currentUser?.id,id=mediaEditorCampaignId(),placement=selectedPlacement();
+ if(!ad||!uid)return;
+ const input=$('creativeFile');
+ if(ad.mediaMeta&&!confirm('¿Sustituir el creativo de este anuncio? El archivo anterior no se eliminará del almacenamiento.')){input.value='';return}
+ mediaSelectionBusy=true;setMediaEditorLock(true);input.disabled=true;setMediaStatus('Validando archivo…');
+ try{
+  const meta=await inspectMedia(file,placement);
+  if(currentUser?.id!==uid||currentAdDraft()!==ad||selectedPlacement()!==placement)return;
+  ad.mediaMeta=meta;ad._blob=file;ad.pendingMediaLocal=true;ad.updatedAt=now();mediaUnsaved=true;
+  pendingMedia={blob:file,meta};existingMediaMeta=null;
+  showPreviewBlob(file,meta);updateSoundVisibility();renderAdDraftList();review();
+  setMediaStatus('Archivo válido · conservando copia local…');
+  let backedUp=false;
+  try{await withDeadline(storeDraftMedia(id,[{id:ad.id,_blob:file}]),30000,'Copia local pendiente.');backedUp=true}catch(e){console.warn('Copia local no disponible:',e?.message)}
+  if(currentUser?.id!==uid||currentAdDraft()!==ad)return;
+  setMediaStatus(backedUp?'Archivo listo · copia local conservada · guarda para sincronizar '+meta.name:'Archivo listo en memoria · guarda ahora; no cierres esta ventana hasta confirmar la carga.',backedUp?'ok':'');
+ }catch(err){setMediaStatus((err.message||'Archivo inválido.')+' El creativo anterior se conserva.','error')}
+ finally{mediaSelectionBusy=false;setMediaEditorLock(false);input.disabled=false;input.value='';renderAdDraftList()}
 }
 function showPreviewBlob(blob,meta){clearPreview();currentPreviewUrl=URL.createObjectURL(blob);const el=document.createElement(meta.kind==='video'?'video':'img');el.src=currentPreviewUrl;if(meta.kind==='video'){el.muted=true;el.loop=true;el.playsInline=true;el.autoplay=true;el.controls=false}el.draggable=false;$('mediaFrame').innerHTML='';$('mediaFrame').appendChild(el)}function showPreviewUrl(url,meta){clearPreview();const el=document.createElement(meta.kind==='video'?'video':'img');el.src=url;if(meta.kind==='video'){el.muted=true;el.loop=true;el.playsInline=true;el.autoplay=true;el.controls=false}el.draggable=false;$('mediaFrame').innerHTML='';$('mediaFrame').appendChild(el)}
 
@@ -4696,7 +4778,8 @@ async function storeMediaInFirebase(campaignId,ad,placement){
    },error=>finish(error),()=>finish(null,task.snapshot));
    if(done)cleanup();
   });
-  const url=await withDeadline(result.ref.getDownloadURL(),15000,'No se pudo comprobar el archivo guardado.');
+  const [url,storedMeta]=await Promise.all([withDeadline(result.ref.getDownloadURL(),25000,'No se pudo comprobar el archivo guardado.'),withDeadline(result.ref.getMetadata(),25000,'No se pudo comprobar el tamaño guardado.')]);
+   if(Number(storedMeta.size)!==ad._blob.size)throw new Error('El tamaño guardado no coincide con el archivo original.');
   if(!/^https:\/\//i.test(url))throw new Error('No se pudo verificar la dirección del archivo.');
   return {src:url,storagePath:path};
  }catch(error){console.warn('No se completó la carga del creativo:',error?.code||error?.message);throw error}
@@ -4710,7 +4793,7 @@ async function uploadCreative(campaignId,ad,placement){
  validMediaCoordinates(campaignId,ad);
  const spec=placementSpecs[kind];
  if(!spec||!spec.accept.split(',').includes(ad._blob.type)||!creativeSizeAllowed(ad.mediaMeta?.width,ad.mediaMeta?.height,spec))throw new Error('El formato o las medidas del archivo no coinciden con este espacio publicitario.');
- const creativeName=ad.mediaMeta?.name||'Creativo';
+ const creativeName=ad.mediaMeta?.name||'Creativo',ownerUid=user.uid;
  // Adaptar duración máxima a enlaces lentos, manteniendo control de inactividad.
  const uploadLimitMs=Math.min(MEDIA_UPLOAD_LIMIT_MS,Math.max(5*60*1000,Math.ceil(ad._blob.size/(64*1024))*1000));
  const prefix='ads/media/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/';
@@ -4734,7 +4817,7 @@ async function uploadCreative(campaignId,ad,placement){
   resetWatchdog();
   try{
    const response=await withDeadline(window.TaskFlowAdsFileUpload({
-    endpoint:SECURE_MEDIA_URL,file:ad._blob,idToken:token,uid:currentUser.id,
+    endpoint:SECURE_MEDIA_URL,file:ad._blob,idToken:token,uid:ownerUid,
     campaignId,adId:ad.id,placement:kind,signal:ctrl.signal,
     progress:pct=>{
      const p=Math.max(0,Math.min(100,Math.round(Number(pct)||0)));
@@ -4756,12 +4839,17 @@ async function uploadCreative(campaignId,ad,placement){
  let uploaded=null;
  for(let i=0;i<providers.length;i++){
   const provider=providers[i];
-  const label=provider==='firebase'?'carga reanudable':'carga segura';
+   if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw new Error('La sesión cambió; el archivo original se conserva.');
+   const label=provider==='firebase'?'carga reanudable':'carga segura';
   setMediaStatus((i?'Reintentando con método alternativo: ':'Iniciando ')+label+' · '+creativeName);
   if(!$('campaignModal').hidden)msg((i?'Probando el almacenamiento alternativo':'Preparando el archivo')+' · '+creativeName);
   try{
-   uploaded=await(provider==='firebase'?attemptFirebase():attemptBlob());
-   if(uploaded)break;
+   const candidate=await(provider==='firebase'?attemptFirebase():attemptBlob());
+    if(candidate){
+     const info=await probeCreativeMedia(candidate.src,ad.mediaMeta.kind==='video',40000);
+     if(!creativeSizeAllowed(info.width,info.height,spec)||(ad.mediaMeta.kind==='video'&&(!Number.isFinite(info.duration)||Math.abs(info.duration-ad.mediaMeta.duration)>0.25)))throw new Error('El archivo remoto no coincide con el creativo original.');
+     uploaded=candidate;break;
+    }
   }catch(error){
    errors.push({provider,code:String(error?.code||''),message:String(error?.message||'')});
    console.warn('Carga ADS fallida, proveedor:',provider,'código:',String(error?.code||error?.name||'unknown'));
@@ -4774,6 +4862,7 @@ async function uploadCreative(campaignId,ad,placement){
   setMediaStatus('Error al cargar: '+creativeName+'.'+reason+' El archivo permanece seleccionado.','error');
   throw new Error('No se pudo cargar el archivo.'+reason+' Comprueba la conexión y vuelve a guardar; no necesitas seleccionar el archivo nuevamente.');
  }
+ if(currentUser?.id!==user.uid||fbAuth?.currentUser?.uid!==user.uid)throw new Error('La sesión cambió; el archivo original se conserva.');
  ad.src=uploaded.src;
  ad.storagePath=uploaded.storagePath;
  ad.pendingMediaLocal=false;
@@ -4781,24 +4870,6 @@ async function uploadCreative(campaignId,ad,placement){
  if(currentAdDraftId===ad.id){pendingMedia=null;existingMediaMeta=ad.mediaMeta||null;}
  setMediaStatus('Archivo cargado correctamente · '+creativeName,'ok');
  return ad.src;
-}
-async function deleteCreative(campaignId,ad){
- try{
-  const path=String(ad?.storagePath||'');if(!path||!currentUser)return;
-  if(path.startsWith('blob:ads/media/')){
-   const owned='blob:ads/media/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/';
-   if(!path.startsWith(owned)||!/^https:\/\//i.test(ad.src||''))return;
-   const user=fbAuth?.currentUser;
-   if(!user||user.uid!==currentUser.id)return;
-   const token=await withDeadline(user.getIdToken(),8000,'Sesión no disponible.');
-   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
-   try{await fetch(SECURE_MEDIA_URL,{method:'DELETE',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({url:ad.src}),signal:controller.signal,cache:'no-store'});}finally{clearTimeout(timer)}
-  }else if(path.startsWith('ads/media/')){
-   if(path.startsWith('ads/media/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/'))await mediaProxyRequest('delete',campaignId,ad);
-  }else if(path.startsWith('ads/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/')&&fbStorage){
-   await fbStorage.ref(path).delete();
-  }
- }catch(error){console.warn('No fue posible limpiar el archivo anterior.');}
 }
 function mediaKey(campaignId,adId){return currentUser.id+'|'+campaignId+(adId?'|'+adId:'')}
 function setStep(n){
@@ -4820,6 +4891,7 @@ function setLegacyCampaignRadius(value){
  select.value=String(radius);field.hidden=radius===0;field.style.display=radius===0?'none':'';
 }
 function resetForm(){
+ mediaDraftId=makeId();mediaUnsaved=false;
  initWorldwideCountries();
  editingId=null;objective='awareness';pendingMedia=null;existingMediaMeta=null;adDrafts=[];currentAdDraftId=null;
  $('campaignForm').reset();setLegacyCampaignRadius(0);setCampaignInterests();tfGeoPreferred=null;$('country').value='ALL';$('campaignName').value='';$('campaignGroup').value='';$('ageMin').value=18;$('ageMax').value=65;$('budgetAmount').value=$('budgetAmount').defaultValue;$('startDate').value=new Date().toISOString().slice(0,10);$('endDate').value='';$('deliveryStrategy').value='balanced';$('frequencyCap').value='3';$('abTest').checked=false;$('requestedImpressions').value='0';
@@ -4831,10 +4903,11 @@ function resetForm(){
  updateCreativeRules(true);renderAdDraftList();renderBudgetAllocation();msg('');
  $('modalEyebrow').textContent='Nueva campaña';$('modalTitle').textContent='Crear campaña publicitaria';setStep(1);
 }
-function openNew(){resetForm();$('campaignModal').hidden=false}
+function openNew(){if(mediaEditorBusy()||!$('campaignModal').hidden)return;resetForm();$('campaignModal').hidden=false}
 async function openEdit(id){
+ if(mediaEditorBusy()||!$('campaignModal').hidden)return;
  const c=campaigns.find(x=>x.id===id);if(!c)return;
- resetForm();editingId=id;objective=c.objective||'awareness';setCampaignInterests(c.interestTopics);
+ resetForm();editingId=id;mediaDraftId=id;objective=c.objective||'awareness';setCampaignInterests(c.interestTopics);
  $('modalEyebrow').textContent='Editar campaña';$('modalTitle').textContent='Editar campaña publicitaria';$('campaignName').value=c.name||'';$('campaignGroup').value=c.campaignGroup||c.name||'';
  updateObjectiveExperience();
  qa('input[name="placement"]').forEach(x=>x.checked=x.value===(c.placement||'banner'));
@@ -4846,8 +4919,11 @@ async function openEdit(id){
  await loadAdDraftEditor(adDrafts[0].id);
  setStep(1);renderBudgetAllocation();
 }
-function closeModal(){if(currentPreviewUrl){URL.revokeObjectURL(currentPreviewUrl);currentPreviewUrl=null}$('campaignModal').hidden=true}
+function closeModal(){if(currentPreviewUrl){URL.revokeObjectURL(currentPreviewUrl);currentPreviewUrl=null}$('campaignModal').hidden=true;mediaUnsaved=false}
+function requestCloseMediaEditor(){if(mediaEditorBusy()){toast('Espera a que termine la comprobación o carga del archivo.');return}if(mediaUnsaved){toast('Guarda la campaña o el borrador para conservar los cambios de tus archivos.');return}closeModal()}
+window.addEventListener('beforeunload',e=>{if(mediaEditorBusy()||mediaUnsaved){e.preventDefault();e.returnValue=''}});
 function validateStep(){
+ if(mediaEditorBusy())return false;
  msg('');
  if(step===1&&!clean($('campaignName').value)){msg('Escribe el nombre de la campaña.','error');return false}
  if(step===2){
@@ -4883,6 +4959,7 @@ function validateStep(){
      if(!dest){msg('El anuncio '+(i+1)+' necesita una URL de destino HTTPS.','error');return false}
      const error=validateGoalDestination(objective,dest);
      if(error){msg('Anuncio '+(i+1)+': '+error,'error');return false}
+     if(!creativeFitsPlacement(a.mediaMeta,selectedPlacement())){msg('El anuncio '+(i+1)+' no es compatible con el formato elegido. El archivo se conserva; selecciona un formato compatible o sustitúyelo.','error');return false}
      if(!a.mediaMeta||(!a.src&&!a._blob)||(a.pendingMediaLocal&&!a._blob)){msg('El anuncio '+(i+1)+' necesita un archivo publicitario disponible y válido. Selecciónalo de nuevo si cambiaste de dispositivo.','error');return false}
    }
  }
@@ -4896,14 +4973,16 @@ function review(){
  renderAdDraftList();
 }
 async function saveCampaign(){
+ if(mediaEditorBusy())return;
  if(step===4)commitCurrentAd();if(!validateStep())return;
  const existing=editingId?campaigns.find(c=>c.id===editingId):null;
- const id=editingId||makeId(),mode=currentBudgetMode();
- const previousAds=normalizeCampaign(existing||{}).ads||[];
+ const id=mediaEditorCampaignId(),mode=currentBudgetMode();
+ mediaSaveBusy=true;setMediaEditorLock(true);
  $('nextBtn').disabled=true;$('draftBtn').disabled=true;
  try{
   const cleanAds=[];
-  for(let i=0;i<adDrafts.length;i++){
+   try{await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.')}catch(e){console.warn('Copia local no disponible:',e?.message)}
+   for(let i=0;i<adDrafts.length;i++){
    const a=adDrafts[i];
    msg('Preparando archivo '+(i+1)+' de '+adDrafts.length+'...');
    await uploadCreative(id,a,selectedPlacement());
@@ -4920,25 +4999,24 @@ async function saveCampaign(){
   campaigns.sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
   saveCampaigns();renderAll();msg('');closeModal();showView('campaigns');editingId=null;
   if(isAdsAdmin)void autoApproveQueuedCampaigns(true);
-  // La limpieza de archivos antiguos no interviene en el resultado del guardado.
-  const stale=previousAds.filter(old=>{const kept=cleanAds.find(a=>a.id===old.id);return !kept||kept.storagePath!==old.storagePath});
-  if(stale.length)Promise.allSettled(stale.map(old=>withDeadline(deleteCreative(id,old),5000,'Limpieza aplazada.'))).catch(()=>{});
-  withDeadline(clearDraftMedia(id),5000,'Limpieza aplazada.').catch(()=>{});
-  toast(c.status==='draft'?'Borrador guardado. Activa la campaña cuando esté completa.':c.approvalStatus==='approved'?'Cambios guardados y campaña sincronizada.':'Campaña guardada. Validación automática pendiente.');
+  // No borrar creativos remotos al editar: pueden estar referenciados por copias.
+   // La copia local se conserva; no se elimina automáticamente.
+toast(c.status==='draft'?'Borrador guardado. Activa la campaña cuando esté completa.':c.approvalStatus==='approved'?'Cambios guardados y campaña sincronizada.':'Campaña guardada. Validación automática pendiente.');
  }catch(e){
   console.warn('No se completó el guardado:',e?.code||e?.message);
   msg('No se pudieron confirmar los cambios. '+(e?.message||'Comprueba la conexión e inténtalo de nuevo.')+' Se conservaron en el formulario.','error');
- }finally{$('nextBtn').disabled=false;$('draftBtn').disabled=false}
+ }finally{mediaSaveBusy=false;setMediaEditorLock(false);$('nextBtn').disabled=false;$('draftBtn').disabled=false}
 }
 async function saveDraft(){
- // Los borradores no requieren subir archivos ni presupuesto completo.
+ if(mediaEditorBusy())return;
+ // Los borradores sincronizan creativos sin publicar la campaña.
  commitCurrentAd();
  const name=clean($('campaignName').value);
  if(!name){msg('Escribe el nombre de la campaña para identificar el borrador.','error');setStep(1);return}
  const requested=Number($('requestedImpressions').value||0);
  if(!Number.isSafeInteger(requested)||requested<0||requested>10000000){msg('La solicitud debe ser un entero entre 0 y 10,000,000.','error');setStep(3);return}
  const existing=editingId?campaigns.find(c=>c.id===editingId):null;
- const id=editingId||makeId();
+ const id=mediaEditorCampaignId();
  const ads=adDrafts.map((a,i)=>({
   id:a.id,name:clean(a.name)||('Anuncio '+(i+1)),destination:clean(a.destination),sound:!!a.sound,
   mediaMeta:a.mediaMeta||null,src:a.src||'',storagePath:a.storagePath||'',
@@ -4954,13 +5032,20 @@ async function saveDraft(){
   budgetDistribution:currentBudgetMode(),abTest:$('abTest').checked,deliveryStrategy:$('deliveryStrategy').value,frequencyCap:Number($('frequencyCap').value),requestedImpressions:Number($('requestedImpressions').value)||0,start:$('startDate').value,end:$('endDate').value,
   ads,adCount:ads.length,adName:first.name||'',destination:first.destination||'',sound:!!first.sound,
   mediaMeta:first.mediaMeta||null,createdAt:existing?.createdAt||now(),updatedAt:now()};
- const btn=$('draftBtn'),next=$('nextBtn');btn.disabled=true;next.disabled=true;msg('Guardando borrador...');
+ const btn=$('draftBtn'),next=$('nextBtn');btn.disabled=true;next.disabled=true;mediaSaveBusy=true;setMediaEditorLock(true);msg('Guardando borrador...');
  try{
-  // Para NO perder el archivo antes de cerrar el formulario, se almacena localmente en IndexedDB.
-  if(adDrafts.some(a=>a._blob||a.pendingMediaLocal)){
-   try{await withDeadline(storeDraftMedia(id,adDrafts),10000,'No se pudo conservar el archivo en este dispositivo.')}catch(e){throw new Error('No se pudo conservar el archivo seleccionado en este dispositivo: '+(e?.message||'almacenamiento no disponible.'))}
-  }else if(existing){await withDeadline(clearDraftMedia(id),5000,'No se pudieron limpiar los archivos anteriores.').catch(()=>{})}
-  let remoteSaved=false;
+  // Mantener copia local hasta que el documento remoto confirme el guardado.
+   let localMediaOk=true;
+   try{await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.')}catch(e){localMediaOk=false;console.warn('Copia local no disponible:',e?.message)}
+   for(let i=0;i<adDrafts.length;i++){
+    const a=adDrafts[i];
+    if(!a._blob||!creativeFitsPlacement(a.mediaMeta,c.placement))continue;
+    try{await uploadCreative(id,a,c.placement);Object.assign(ads[i],{src:a.src,storagePath:a.storagePath,pendingMediaLocal:false})}
+    catch(e){console.warn('Creativo pendiente de sincronizar:',e?.message);if(!localMediaOk)throw e}
+   }
+   if(!localMediaOk&&adDrafts.some(a=>a._blob))throw new Error('No se confirmó la carga ni la copia local de todos los archivos. No cierres el formulario.');
+   
+let remoteSaved=false;
   try{remoteSaved=await syncCampaignDoc(c)}catch(error){console.warn('Borrador remoto pendiente:',error)}
   c.localPendingSync=!remoteSaved;
   const idx=campaigns.findIndex(x=>x.id===id);
@@ -4971,16 +5056,18 @@ async function saveDraft(){
   // Una campaña en borrador no debe seguir figurando como anuncio público activo.
   if(remoteSaved)await syncPublicCampaign(c);
   renderAll();closeModal();showView('campaigns');editingId=null;
-  toast(remoteSaved?'Borrador guardado en tu cuenta.':'Borrador guardado en este dispositivo; pendiente de sincronizar.');
+  const pending=ads.some(a=>a.pendingMediaLocal);
+   // La copia local se conserva incluso después de confirmar la sincronización.
+   toast(remoteSaved&&!pending?'Borrador y archivos guardados en tu cuenta.':pending?'Borrador guardado; hay archivos pendientes en este dispositivo.':'Borrador guardado en este dispositivo; pendiente de sincronizar.');
  }catch(e){console.error(e);msg('No se pudo guardar el borrador: '+(e?.message||'Inténtalo de nuevo.'),'error')}
- finally{btn.disabled=false;next.disabled=false}
+ finally{mediaSaveBusy=false;setMediaEditorLock(false);btn.disabled=false;next.disabled=false}
 }
 async function duplicateCampaign(id){
- const source=campaigns.find(c=>c.id===id);if(!source)return;const sourceNorm=normalizeCampaign(source),newId=makeId(),ads=sourceNorm.ads.map(a=>({...a,id:makeAdId(),createdAt:now(),updatedAt:now()}));
+ const source=campaigns.find(c=>c.id===id);if(!source)return;if(normalizeCampaign(source).ads.some(a=>a.pendingMediaLocal)){toast('Sincroniza primero los archivos pendientes de esta campaña para duplicarla.');return}const sourceNorm=normalizeCampaign(source),newId=makeId(),ads=sourceNorm.ads.map(a=>({...a,id:makeAdId(),createdAt:now(),updatedAt:now()}));
  const copy={...sourceNorm,id:newId,name:source.name+' - copia',status:'draft',approvalStatus:'pending',ads,adCount:ads.length,createdAt:now(),updatedAt:now(),ownerUid:currentUser.id};
  try{await syncCampaignDoc(copy);campaigns.unshift(copy);saveCampaigns();renderAll();toast('Campaña duplicada. La copia queda como borrador pendiente de revisión.')}catch(e){console.error(e);toast('No fue posible duplicar la campaña.')}
 }
-function campaignReady(c){const n=normalizeCampaign(c),spec=placementSpecs[n.placement];return !!spec&&n.ads.length>0&&n.ads.every(a=>a.mediaMeta&&/^https:\/\//i.test(a.src||'')&&creativeSizeAllowed(a.mediaMeta.width,a.mediaMeta.height,spec)&&!validateGoalDestination(c.objective||'awareness',a.destination))}
+function campaignReady(c){const n=normalizeCampaign(c),spec=placementSpecs[n.placement];return !!spec&&n.ads.length>0&&n.ads.every(a=>!a.pendingMediaLocal&&creativeFitsPlacement(a.mediaMeta,n.placement)&&/^https:\/\//i.test(a.src||'')&&creativeSizeAllowed(a.mediaMeta.width,a.mediaMeta.height,spec)&&!validateGoalDestination(c.objective||'awareness',a.destination))}
 const campaignBusy=new Set();
 async function prepareCreativeForActivation(c){
  if(campaignReady(c))return true;
@@ -4989,7 +5076,7 @@ async function prepareCreativeForActivation(c){
  await restoreDraftMedia(c.id,ads);
  let updated=false;
  for(const a of ads){
-  if(a.src&&a.mediaMeta)continue;
+  if(a.src&&a.mediaMeta&&!a.pendingMediaLocal)continue;
   if(!(a._blob instanceof Blob))throw new Error('Falta el archivo de «'+(a.name||'Anuncio')+'». Edita la campaña y selecciónalo nuevamente.');
   await uploadCreative(c.id,a,c.placement);
   updated=true;
@@ -5000,7 +5087,7 @@ async function prepareCreativeForActivation(c){
  if(updated){
   await syncCampaignDoc(changed);
   Object.assign(c,changed);saveCampaigns();
-  withDeadline(clearDraftMedia(c.id),5000,'Limpieza aplazada.').catch(()=>{});
+  // La copia local se conserva después de activar la campaña.
  }
  return true;
 }
@@ -5048,14 +5135,13 @@ async function removeCampaign(c,uid){
   campaigns=campaigns.filter(x=>x.id!==id);
   selectedCampaignIds.delete(id);
   saveCampaigns();
-  const cleanup=normalizeCampaign(c).ads.map(a=>deleteCreative(id,a));
-  cleanup.push(clearDraftMedia(id));
-  void Promise.allSettled(cleanup);
+  // No eliminar archivos remotos que otras campañas pueden compartir.
+   void clearDraftMedia(id);
  }finally{campaignBusy.delete(id)}
 }
 async function deleteCampaign(id){
  const c=campaigns.find(x=>x.id===id),uid=currentUser?.id;
- if(!c||!uid||!confirm('¿Eliminar la campaña "'+c.name+'"?'))return;
+ if(!c||!uid||!confirm('¿Eliminar la campaña "'+c.name+'"? Los archivos remotos se conservarán.'))return;
  try{
   await removeCampaign(c,uid);
   if(currentUser?.id===uid){renderAll();toast('Campaña eliminada.')}
@@ -5063,7 +5149,7 @@ async function deleteCampaign(id){
 }
 async function deleteSelectedCampaigns(){
  const items=campaigns.filter(c=>selectedCampaignIds.has(c.id)),uid=currentUser?.id;
- if(!uid||!items.length||!confirm('¿Eliminar '+items.length+' campaña(s)?'))return;
+ if(!uid||!items.length||!confirm('¿Eliminar '+items.length+' campaña(s)? Los archivos remotos se conservarán.'))return;
  const button=$('bulkDeleteBtn');
  button.disabled=true;
  let removed=0;
@@ -5179,7 +5265,7 @@ function setupCompactFilterMenus(){
  window.addEventListener('scroll',e=>{if(opened&&!opened.menu.contains(e.target))positionMenu(opened)},true);
  window.addEventListener('resize',close,{passive:true});
 }
-function bind(){document.addEventListener('error',e=>{if(e.target?.matches?.('.tf-creative-image'))e.target.remove()},{capture:true});setupCompactFilterMenus();updateObjectiveExperience();qa('.password-toggle').forEach(btn=>btn.addEventListener('click',()=>togglePasswordVisibility(btn)));setAuthMode('login');$('loginTab').addEventListener('click',()=>setAuthMode('login'));$('registerTab').addEventListener('click',()=>setAuthMode('register'));$('authForm').addEventListener('submit',handleAuth);$('authForm').dataset.tfAuthBound='1';
+function bind(){document.addEventListener('error',e=>{const img=e.target;if(!img?.matches?.('.tf-creative-image'))return;const attempts=Number(img.dataset.tfLoadRetries)||0;if(attempts>=2){img.hidden=true;return}img.dataset.tfLoadRetries=String(attempts+1);setTimeout(()=>{if(img.isConnected){const src=img.getAttribute('src');img.removeAttribute('src');img.src=src}},1000*(attempts+1))},{capture:true});setupCompactFilterMenus();updateObjectiveExperience();qa('.password-toggle').forEach(btn=>btn.addEventListener('click',()=>togglePasswordVisibility(btn)));setAuthMode('login');$('loginTab').addEventListener('click',()=>setAuthMode('login'));$('registerTab').addEventListener('click',()=>setAuthMode('register'));$('authForm').addEventListener('submit',handleAuth);$('authForm').dataset.tfAuthBound='1';
 $('profilePhotoInput').addEventListener('change',e=>void showPhotoPreview(e.target.files?.[0]||null));
 $('sidebarPhotoButton').addEventListener('click',()=>$('sidebarPhotoInput').click());
 $('sidebarPhotoInput').addEventListener('change',e=>{const photo=e.target.files?.[0];if(photo)void updateSidebarProfilePhoto(photo)});
@@ -5189,7 +5275,7 @@ $('moduleContent').addEventListener('click',e=>{
  const budget=e.target.closest('[data-edit-budget]');if(budget){void openEdit(budget.dataset.editBudget).then(()=>setStep(3));return}
  const admin=e.target.closest('[data-settings-admin]');
  if(admin&&isAdsAdmin&&currentUser)showView('admin');
-});$('menuBtn').addEventListener('click',()=>{$('appView').classList.toggle('menu-open');syncMenuAccessibility()});const scrim=$('menuScrim');if(scrim)scrim.addEventListener('click',()=>{$('appView').classList.remove('menu-open');syncMenuAccessibility()});qa('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));qa('[data-view-link]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.viewLink)));qa('[data-approval-shortcut]').forEach(b=>b.addEventListener('click',()=>{const f=$('approvalFilter');if(f){f.value=b.dataset.approvalShortcut;f.dispatchEvent(new Event('tf-filter-sync'))}showView('campaigns');renderTable()}));qa('[data-new]').forEach(b=>b.addEventListener('click',openNew));$('topCreate').addEventListener('click',openNew);$('closeModal').addEventListener('click',closeModal);$('campaignModal').addEventListener('click',e=>{if(e.target===$('campaignModal'))closeModal()});$('objectiveGrid').addEventListener('click',e=>{const c=e.target.closest('.choice');if(!c)return;objective=c.dataset.objective;updateObjectiveExperience();review()});$('placements').addEventListener('change',()=>{commitCurrentAd();adDrafts.forEach(a=>{a.mediaMeta=null;a._blob=null;a.pendingMediaLocal=false;a.src='';a.storagePath=''});pendingMedia=null;existingMediaMeta=null;updateCreativeRules(true);renderAdDraftList();review()});qa('.step').forEach(s=>s.addEventListener('click',()=>{const n=Number(s.dataset.step);if(n<=step||validateStep())setStep(n)}));$('backBtn').addEventListener('click',()=>setStep(step-1));$('nextBtn').addEventListener('click',async()=>{if(!validateStep())return;if(step<4)setStep(step+1);else await saveCampaign()});$('draftBtn').addEventListener('click',saveDraft);$('campaignForm').addEventListener('input',e=>{if(['budgetAmount','budgetType'].includes(e.target.id)||e.target.name==='budgetDistribution'){renderBudgetAllocation();renderAdDraftList()}if(step===4){commitCurrentAd();review()}});$('search').addEventListener('input',renderTable);$('statusFilter').addEventListener('change',renderTable);$('approvalFilter').addEventListener('change',renderTable);$('orderFilter').addEventListener('change',renderTable);$('exportCampaignsBtn').addEventListener('click',exportCampaignsCSV);$('creativeFile').addEventListener('change',e=>handleCreativeFile(e.target.files&&e.target.files[0]));$('addAdBtn').addEventListener('click',addCampaignAd);$('removeAdBtn').addEventListener('click',removeCampaignAd);$('adDraftList').addEventListener('click',e=>{const b=e.target.closest('[data-ad-draft]');if(b)loadAdDraftEditor(b.dataset.adDraft)});qa('input[name="budgetDistribution"]').forEach(x=>x.addEventListener('change',()=>{renderBudgetAllocation();renderAdDraftList();if(step===4)review()}));const zone=$('uploadZone');['dragenter','dragover'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add('drag')}));['dragleave','drop'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove('drag')}));zone.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)handleCreativeFile(f)});$('campaignBody').addEventListener('click',e=>{const sel=e.target.closest('[data-select-id]');if(sel){if(sel.checked)selectedCampaignIds.add(sel.dataset.selectId);else selectedCampaignIds.delete(sel.dataset.selectId);renderTable();renderManagerSummary();return}const edit=e.target.closest('[data-edit]');if(edit){openEdit(edit.dataset.edit);return}const dup=e.target.closest('[data-duplicate]');if(dup){duplicateCampaign(dup.dataset.duplicate);return}const t=e.target.closest('[data-toggle]');if(t){toggleCampaign(t.dataset.toggle);return}const d=e.target.closest('[data-delete]');if(d)deleteCampaign(d.dataset.delete)});$('refreshBtn').addEventListener('click',async()=>{
+});$('menuBtn').addEventListener('click',()=>{$('appView').classList.toggle('menu-open');syncMenuAccessibility()});const scrim=$('menuScrim');if(scrim)scrim.addEventListener('click',()=>{$('appView').classList.remove('menu-open');syncMenuAccessibility()});qa('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));qa('[data-view-link]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.viewLink)));qa('[data-approval-shortcut]').forEach(b=>b.addEventListener('click',()=>{const f=$('approvalFilter');if(f){f.value=b.dataset.approvalShortcut;f.dispatchEvent(new Event('tf-filter-sync'))}showView('campaigns');renderTable()}));qa('[data-new]').forEach(b=>b.addEventListener('click',openNew));$('topCreate').addEventListener('click',openNew);$('closeModal').addEventListener('click',requestCloseMediaEditor);$('campaignModal').addEventListener('click',e=>{if(e.target===$('campaignModal'))requestCloseMediaEditor()});$('objectiveGrid').addEventListener('click',e=>{const c=e.target.closest('.choice');if(!c)return;objective=c.dataset.objective;updateObjectiveExperience();review()});$('placements').addEventListener('change',()=>{if(mediaEditorBusy())return;commitCurrentAd();updateCreativeRules(false);if(adDrafts.some(a=>a.mediaMeta&&!creativeFitsPlacement(a.mediaMeta,selectedPlacement())))setMediaStatus('Hay creativos incompatibles con este formato; se conservarán hasta que elijas un formato compatible o los sustituyas.','error');renderAdDraftList();review()});qa('.step').forEach(s=>s.addEventListener('click',()=>{const n=Number(s.dataset.step);if(n<=step||validateStep())setStep(n)}));$('backBtn').addEventListener('click',()=>setStep(step-1));$('nextBtn').addEventListener('click',async()=>{if(!validateStep())return;if(step<4)setStep(step+1);else await saveCampaign()});$('draftBtn').addEventListener('click',saveDraft);$('campaignForm').addEventListener('input',e=>{if(['budgetAmount','budgetType'].includes(e.target.id)||e.target.name==='budgetDistribution'){renderBudgetAllocation();renderAdDraftList()}if(step===4){commitCurrentAd();review()}});$('search').addEventListener('input',renderTable);$('statusFilter').addEventListener('change',renderTable);$('approvalFilter').addEventListener('change',renderTable);$('orderFilter').addEventListener('change',renderTable);$('exportCampaignsBtn').addEventListener('click',exportCampaignsCSV);$('creativeFile').addEventListener('change',e=>handleCreativeFile(e.target.files&&e.target.files[0]));$('addAdBtn').addEventListener('click',addCampaignAd);$('removeAdBtn').addEventListener('click',removeCampaignAd);$('adDraftList').addEventListener('click',e=>{const b=e.target.closest('[data-ad-draft]');if(b)loadAdDraftEditor(b.dataset.adDraft)});qa('input[name="budgetDistribution"]').forEach(x=>x.addEventListener('change',()=>{renderBudgetAllocation();renderAdDraftList();if(step===4)review()}));const zone=$('uploadZone');['dragenter','dragover'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add('drag')}));['dragleave','drop'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove('drag')}));zone.addEventListener('drop',e=>{const f=e.dataTransfer?.files?.[0];if(f)handleCreativeFile(f)});$('campaignBody').addEventListener('click',e=>{const sel=e.target.closest('[data-select-id]');if(sel){if(sel.checked)selectedCampaignIds.add(sel.dataset.selectId);else selectedCampaignIds.delete(sel.dataset.selectId);renderTable();renderManagerSummary();return}const edit=e.target.closest('[data-edit]');if(edit){openEdit(edit.dataset.edit);return}const dup=e.target.closest('[data-duplicate]');if(dup){duplicateCampaign(dup.dataset.duplicate);return}const t=e.target.closest('[data-toggle]');if(t){toggleCampaign(t.dataset.toggle);return}const d=e.target.closest('[data-delete]');if(d)deleteCampaign(d.dataset.delete)});$('refreshBtn').addEventListener('click',async()=>{
  const button=$('refreshBtn');if(button.disabled||!currentUser||!fbDb)return;
  const uid=currentUser.id,oldText=button.textContent;button.disabled=true;button.textContent='Actualizando…';
  try{

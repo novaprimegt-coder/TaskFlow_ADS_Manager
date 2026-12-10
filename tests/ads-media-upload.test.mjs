@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext, Script } from "node:vm";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const rules = readFileSync(new URL("../storage.ads.rules.example", import.meta.url), "utf8");
 test("todos los espacios tienen un proveedor alternativo", () => {
@@ -21,4 +22,87 @@ test("se validan dimensiones, duración y archivo almacenado", () => {
  assert.match(html,/getDownloadURL\(\)/);
  assert.match(html,/No se pudo comprobar el archivo guardado/);
  assert.match(html,/ad\.storagePath=uploaded\.storagePath/);
+});
+
+test("un cambio de formato no borra archivos y se solicita permiso para sustituir o quitar",()=>{
+ assert.doesNotMatch(html,/adDrafts\.forEach\(a=>\{a\.mediaMeta=null/);
+ assert.match(html,/function creativeFitsPlacement/);
+ assert.match(html,/confirm\('¿Sustituir el creativo/);
+ assert.match(html,/confirm\('¿Quitar este anuncio/);
+ assert.doesNotMatch(html,/stale\.map\(old=>withDeadline\(deleteCreative/);
+ assert.doesNotMatch(html,/normalizeCampaign\(c\)\.ads\.map\(a=>deleteCreative/);
+});
+test("persistencia y recuperación: copia local, ID estable, borrador remoto sin publicación",()=>{
+ assert.match(html,/function mediaEditorCampaignId\(\)/);
+ assert.match(html,/storeDraftMedia\(id,\[\{id:ad\.id,_blob:file\}\]\)/);
+ assert.match(html,/await uploadCreative\(id,a,c\.placement\)/);
+ assert.doesNotMatch(html,/if\(remoteSaved&&!pending\)void clearDraftMedia\(id\)/);
+ assert.match(html,/!a\.pendingMediaLocal&&creativeFitsPlacement/);
+ assert.match(html,/if\(a\.src&&a\.mediaMeta&&!a\.pendingMediaLocal\)continue/);
+ assert.match(html,/function requestCloseMediaEditor/);
+ assert.match(html,/El creativo anterior se conserva/);
+});
+test("se verifica tamaño y metadatos remotos antes de confirmar",()=>{
+ assert.match(html,/result\.ref\.getMetadata\(\)/);
+ assert.match(html,/Number\(storedMeta\.size\)!==ad\._blob\.size/);
+ assert.match(html,/await probeCreativeMedia\(candidate\.src/);
+ assert.match(html,/uploaded=candidate;break/);
+ assert.match(html,/tfLoadRetries/);
+});
+
+test("JavaScript inline conserva sintaxis válida",()=>{
+ for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)){
+  if(/\bsrc\s*=|type\s*=\s*["'](?:module|application\/json|application\/ld\+json)["']/i.test(m[1])||!m[2].trim())continue;
+  new Script(m[2]);
+ }
+});
+function functionSource(start,next){
+ const a=html.indexOf(start),b=html.indexOf(next,a);
+ assert.ok(a>=0&&b>a);
+ return html.slice(a,b);
+}
+test("selección inválida o cancelada conserva creativo; selección válida conserva copia",async()=>{
+ const old={id:"ad_1",mediaMeta:{name:"old.gif"},src:"https://example.test/old.gif",_blob:null};
+ const file={name:"new.gif",type:"image/gif",size:1024},input={value:"selected",disabled:false};
+ let permission=false,valid=false,backups=0,preview=0;
+ const ctx={mediaSelectionBusy:false,mediaSaveBusy:false,mediaUnsaved:false,pendingMedia:null,existingMediaMeta:old.mediaMeta,currentUser:{id:"u1"},currentAdDraft:()=>old,mediaEditorCampaignId:()=>"c1",selectedPlacement:()=>"banner",mediaEditorBusy:()=>false,$:()=>input,confirm:()=>permission,setMediaEditorLock(){},setMediaStatus(){},inspectMedia:async()=>{if(!valid)throw Error("invalid");return {name:"new.gif",kind:"image"}},storeDraftMedia:async()=>{backups++;return true},withDeadline:p=>p,showPreviewBlob:()=>preview++,updateSoundVisibility(){},renderAdDraftList(){},review(){},now:()=>"today",console:{warn(){}}};
+ runInNewContext(functionSource("async function handleCreativeFile(file){","function showPreviewBlob"),ctx);
+ await ctx.handleCreativeFile(file);assert.equal(old.mediaMeta.name,"old.gif");assert.equal(backups,0);
+ permission=true;await ctx.handleCreativeFile(file);assert.equal(old.mediaMeta.name,"old.gif");assert.equal(old.src,"https://example.test/old.gif");assert.equal(preview,0);
+ valid=true;await ctx.handleCreativeFile(file);assert.equal(old.mediaMeta.name,"new.gif");assert.equal(old._blob,file);assert.equal(old.pendingMediaLocal,true);assert.equal(backups,1);assert.equal(preview,1);assert.equal(ctx.mediaUnsaved,true);
+});
+test("archivo pendiente no puede publicarse utilizando el enlace anterior",()=>{
+ const spec={accept:"image/gif,video/mp4",width:1080,height:1920,hdWidth:2160,hdHeight:3840};
+ const context={placementSpecs:{entry:spec},creativeSizeAllowed:(w,h,s)=>w===s.width&&h===s.height,normalizeCampaign:c=>c,validateGoalDestination:()=>null};
+ runInNewContext(functionSource("function creativeFitsPlacement(","async function handleCreativeFile")+functionSource("function campaignReady(c){","const campaignBusy"),context);
+ const ad={mediaMeta:{kind:"image",mime:"image/gif",width:1080,height:1920},src:"https://example.test/old.gif",destination:"https://example.test"};
+ assert.equal(context.campaignReady({placement:"entry",ads:[ad]}),true);
+ assert.equal(context.campaignReady({placement:"entry",ads:[{...ad,pendingMediaLocal:true}]}),false);
+ assert.equal(context.campaignReady({placement:"entry",ads:[{...ad,mediaMeta:{...ad.mediaMeta,width:1200}}]}),false);
+});
+
+test("avatar privado optimizado: no depende de Storage ni altera la foto de TaskFlow",()=>{
+ assert.match(html,/const ADS_PROFILE_PHOTO_MAX=20\*1024\*1024/);
+ assert.match(html,/const ADS_PROFILE_DATA_LIMIT=180000/);
+ assert.match(html,/async function optimizeProfilePhoto/);
+ assert.match(html,/await saveCommercialPhoto\(owner,data\)/);
+ assert.match(html,/await saveCommercialPhoto\(cred\.user\.uid,preparedProfilePhoto/);
+ assert.doesNotMatch(html,/updateProfile\(\{photoURL:/);
+ assert.match(html,/verified\?\.profilePhotoData!==data/);
+ assert.match(html,/currentDocument\.exists/);
+ assert.match(html,/profilePhotoData:safeProfilePhotoData\(business\?\.profilePhotoData\)/);
+});
+test("avatar solo admite JPEG optimizado, no HTML ni URLs arbitrarias",()=>{
+ const ctx={ADS_PROFILE_DATA_LIMIT:180000};
+ runInNewContext(functionSource("function safeProfilePhotoData(","async function optimizeProfilePhoto"),ctx);
+ assert.equal(ctx.safeProfilePhotoData("data:image/jpeg;base64,YQ=="),"data:image/jpeg;base64,YQ==");
+ for(const data of ["data:image/svg+xml;base64,YQ==","javascript:alert(1)","https://example.test/a","data:image/jpeg;base64,"+"A".repeat(180000)])assert.equal(ctx.safeProfilePhotoData(data),"");
+});
+test("guardar foto no cambia avatar anterior si la confirmación falla",async()=>{
+ const currentUser={id:"u1",profilePhotoData:"old"},button={disabled:false,title:"",setAttribute(){},removeAttribute(){}},input={value:"file"};
+ let fail=true,renders=0;
+ const ctx={profilePhotoBusy:false,currentUser,fbAuth:{currentUser:{uid:"u1"}},$:id=>id==="sidebarPhotoButton"?button:input,optimizeProfilePhoto:async()=>"new",saveCommercialPhoto:async()=>{if(fail)throw Error("failed")},renderBusinessAvatar:()=>renders++,toast(){}};
+ runInNewContext(functionSource("async function updateSidebarProfilePhoto(","function setAuthMode"),ctx);
+ await ctx.updateSidebarProfilePhoto({});assert.equal(currentUser.profilePhotoData,"old");assert.equal(renders,0);assert.equal(button.disabled,false);
+ fail=false;await ctx.updateSidebarProfilePhoto({});assert.equal(currentUser.profilePhotoData,"new");assert.equal(renders,1);assert.equal(button.disabled,false);
 });
