@@ -155,3 +155,19 @@ test("el estado y el progreso pertenecen al pie fijo y no se cortan",()=>{
  assert.match(footer,/id="campaignProgress"/);
  assert.match(html,/\.tf-launch-footer\{[^}]*bottom:0!important/);
 });
+
+test("publicación aprobada no equivale a entrega autorizada",async()=>{
+ const campaign={id:"cmp1",status:"active",approvalStatus:"approved"};
+ let state={eligible:false,state:"rate_unconfigured"},synced=true;
+ const ctx={currentUser:{id:"u1"},fbAuth:{currentUser:{uid:"u1"}},syncPrivateDelivery:async()=>synced,readBillingState:()=>state,Date};
+ runInNewContext(functionSource("function deliveryLaunchResult(","function publicationState("),ctx);
+ let r=await ctx.confirmLaunchDelivery(campaign);assert.equal(r.ready,false);assert.match(r.message,/conversión GTQ\/USD/);
+ state={eligible:false,state:"insufficient_balance"};r=await ctx.confirmLaunchDelivery(campaign);assert.equal(r.ready,false);assert.match(r.message,/saldo/);
+ state={eligible:true,state:"trial",expiresAt:"2000-01-01T00:00:00Z"};assert.equal((await ctx.confirmLaunchDelivery(campaign)).ready,false);
+ state={eligible:true,state:"trial",expiresAt:"2099-01-01T00:00:00Z"};assert.equal((await ctx.confirmLaunchDelivery(campaign)).ready,true);
+ assert.equal((await ctx.confirmLaunchDelivery({...campaign,approvalStatus:"pending"})).ready,false);
+ synced=false;assert.equal((await ctx.confirmLaunchDelivery(campaign)).ready,false);
+ assert.match(html,/const result=await confirmLaunchDelivery\(c\)/);
+ assert.match(html,/toast\(result\?result.message:'Campaña pausada.'/);
+ assert.match(html,/<span>Entrega habilitada<\/span>/);
+});
