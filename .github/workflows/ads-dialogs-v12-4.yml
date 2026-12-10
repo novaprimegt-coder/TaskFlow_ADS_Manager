@@ -1,0 +1,32 @@
+name: TaskFlow ADS custom dialogs
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'ads-manager-modules.js'
+      - 'ads-dialogs-v12-4.*'
+      - 'tests/ads-dialogs*'
+      - '.github/workflows/ads-dialogs-v12-4.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'ads-manager-modules.js'
+      - 'ads-dialogs-v12-4.*'
+      - 'tests/ads-dialogs*'
+      - '.github/workflows/ads-dialogs-v12-4.yml'
+permissions:
+  contents: read
+jobs:
+  dialogs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/ads-dialogs.test.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/ads-dialogs.browser.mjs
