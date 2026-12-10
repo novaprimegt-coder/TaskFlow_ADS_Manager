@@ -34,7 +34,7 @@ function formats(c){
   return '<li><span>'+esc(a?.name||'Anuncio')+'</span><span>'+esc(labels[a.placement||c.placement]||'Sin ubicación')+' · '+esc(medium(a))+' · '+esc(spec)+'</span></li>';
  }).join('')||'<li>Sin anuncios registrados</li>';
 }
-function title(c){return '<strong>'+esc(c.name||'Campaña sin nombre')+'</strong><small>'+esc(objective[c.objective]||c.objective||'Objetivo sin definir')+' · '+esc(c.approvalStatus==='approved'?'Aprobada':c.approvalStatus==='rejected'?'Bloqueada':'En validación')+'</small>'}
+function title(c){return '<strong>'+esc(c.name||'Campaña sin nombre')+'</strong><small>'+esc(objective[c.objective]||c.objective||'Objetivo sin definir')+' · '+esc(api?.publicationState?.(c)||(c.approvalStatus==='approved'?'Aprobada':c.approvalStatus==='rejected'?'Bloqueada':'En validación'))+'</small>'}
 function row(c,html){return '<article class="tf-v8-row"><div class="tf-v8-row-head"><div>'+title(c)+'</div>'+html+'</div></article>'}
 function blocks(c,body){return '<article class="tf-v8-row"><div class="tf-v8-row-head"><div>'+title(c)+'</div></div>'+body+'</article>'}
 function tableEmpty(note){return '<p class="tf-v8-empty">'+esc(note)+'</p>'}

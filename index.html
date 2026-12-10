@@ -882,7 +882,7 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 <script src="./ads-impression-quote-v12-5.js?v=1"></script>
 <script defer src="./ads-dialogs-v12-4.js?v=1"></script>
 <script defer src="./ads-manager-modules.js?v=20261118-catalogo-multi-placement-v12-5"></script>
-<script defer src="./ads-overview-v8.js?v=3-fullscreen-charts-multi-placement-v12-3"></script>
+<script defer src="./ads-overview-v8.js?v=3-fullscreen-charts-multi-placement-v12-6"></script>
 <style id="tfAdsCrystalizedHero2026">
 /* Fondo animado exclusivo del encabezado de inicio de sesión; no modifica el formulario. */
 #authView .auth-hero{
@@ -3570,6 +3570,7 @@ let tfAdsCommercialPromise=null,tfAdsCommercialAt=0,tfAdsCommercialOwner='';
 function adVerifiedCode(campaignId,adId){return tfAdVerifiedCodes.get(String(campaignId)+'|'+String(adId))||''}
 function readBillingState(campaignId){return tfAdBillingByCampaign.get(String(campaignId))||null}
 function applyCommercialResponse(data,ownerId){
+ let deliveryChanged=false;
  if(!ownerId||currentUser?.id!==ownerId||fbAuth?.currentUser?.uid!==ownerId)return;
  for(const row of Array.isArray(data?.adCodes)?data.adCodes:[]){
   const id=String(row.campaign_id||row.campaignId||''),adId=String(row.creative_id||row.creativeId||'');
@@ -3579,14 +3580,18 @@ function applyCommercialResponse(data,ownerId){
  }
  for(const row of Array.isArray(data?.campaigns)?data.campaigns:[]){
   const id=String(row.campaign_id||''),state=String(row.billing_state||'');
-  if(/^[A-Za-z0-9_-]{3,128}$/.test(id))
-   tfAdBillingByCampaign.set(id,{state,eligible:row.is_eligible===true,expiresAt:row.billing_trial_expires_at||null});
+  if(/^[A-Za-z0-9_-]{3,128}$/.test(id)){
+   const next={state,eligible:row.is_eligible===true,expiresAt:row.billing_trial_expires_at||null},previous=tfAdBillingByCampaign.get(id);
+   if(!previous||previous.state!==next.state||previous.eligible!==next.eligible||previous.expiresAt!==next.expiresAt)deliveryChanged=true;
+   tfAdBillingByCampaign.set(id,next);
+  }
  }
  if(data?.trial?.campaign_id){
   const id=String(data.trial.campaign_id);
   const prev=tfAdBillingByCampaign.get(id)||{};
   tfAdBillingByCampaign.set(id,{...prev,expiresAt:data.trial.expires_at||prev.expiresAt||null});
  }
+ if(deliveryChanged)queueMicrotask(()=>{if(currentUser?.id!==ownerId||fbAuth?.currentUser?.uid!==ownerId)return;renderTable();renderManagerSummary();window.TaskFlowADSOverview?.render?.(adsModulesContext())});
 }
 async function loadCommercialStatus(force=false){
  const uid=currentUser?.id;
@@ -3681,6 +3686,8 @@ async function recoverOwnDeliveryCampaigns(){
     toast('El servidor no encuentra campañas de esta cuenta. Las campañas locales no están publicadas.');
     return false;
    }
+   await loadCommercialStatus(true);
+   notifyTaskFlowAdsChanged();
    return true;
   }finally{clearTimeout(timer)}
  })().catch(error=>{console.warn('ADS: recuperación privada no confirmada',error?.message||'Conexión no disponible');return false})
@@ -3956,22 +3963,28 @@ function deliveryConflict(c){
  if(topics.some(topic=>!TF_AD_DELIVERY_TOPICS.has(topic)))return 'Revisa los temas del anuncio.';
  return '';
 }
-function publicationState(c){
+function campaignDeliveryState(c,commercial,day){
  if(c.status!=='active')return c.status==='paused'?'Pausada · sin entrega':'Borrador · sin entrega';
- const commercial=readBillingState(c.id);
- if(commercial?.state==='insufficient_balance')return 'Sin saldo · entrega suspendida';
- if(commercial?.state==='rate_unconfigured')return 'Cobro en espera de conversión GTQ/USD · sin entrega';
- if(commercial?.state==='trial')return 'Prueba gratuita de siete días · entrega habilitada';
- if(commercial?.state==='paid')return 'Saldo descontado · entrega habilitada';
  if(c.approvalStatus==='rejected')return 'Rechazada · sin entrega';
  if(c.approvalStatus!=='approved')return 'Validación automática pendiente · sin entrega';
  if(!campaignReady(c))return 'Archivo pendiente · sin entrega';
- if(Number(c.radius||0)!==0)return 'Radio no verificable · sin entrega';
- if((Number(c.ageMin)||18)<18)return 'Segmentación de menores deshabilitada · sin entrega';
  if(deliveryConflict(c))return 'Segmentación no disponible · sin entrega';
- return 'Aprobada · habilitada según consentimiento, ubicación, audiencia y fechas';
-}function locationLabel(c){return [c.city,c.region,c.country].filter(Boolean).join(', ')||'Sin ubicación'}function placementLabel(v){return placementSpecs[v]?.label||v||'—'}
-function adsModulesContext(){return {root:$('moduleContent'),campaigns,currentUser,fbAuth,fbDb,isAdsAdmin,openNew,openEdit,setStep,loadAdDraftEditor,withDeadline,saveCampaigns,syncPublicCampaign,syncPrivateDelivery,deliveryConflict,toPublicCampaign,publicationMatches,renderAll,showView,duplicateCampaign,toast,adVerifiedCode,readBillingState}}
+ if(c.start&&c.start>day)return 'Programada · inicia '+c.start;
+ if(c.end&&c.end<day)return 'Finalizada · sin entrega';
+ if(commercial?.state==='insufficient_balance')return 'Sin saldo · entrega suspendida';
+ if(commercial?.state==='rate_unconfigured')return 'Cobro en espera de conversión GTQ/USD · sin entrega';
+ if(commercial?.state==='trial'&&commercial.expiresAt&&Date.parse(commercial.expiresAt)<=Date.now())return 'Prueba gratuita finalizada · verificar saldo';
+ if(commercial?.eligible===true)return 'Activa · entrega habilitada'+(commercial.state==='trial'?' (prueba gratuita)':'');
+ if(commercial?.eligible===false)return 'Activa en configuración · entrega no habilitada por el servidor';
+ return 'Aprobada · confirmando entrega del servidor';
+}
+function publicationState(c){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guatemala',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const day=['year','month','day'].map(type=>parts.find(p=>p.type===type)?.value).join('-');
+ return campaignDeliveryState(c,readBillingState(c.id),day);
+}
+function locationLabel(c){return [c.city,c.region,c.country].filter(Boolean).join(', ')||'Sin ubicación'}function placementLabel(v){return placementSpecs[v]?.label||v||'—'}
+function adsModulesContext(){return {root:$('moduleContent'),campaigns,currentUser,fbAuth,fbDb,isAdsAdmin,openNew,openEdit,setStep,loadAdDraftEditor,withDeadline,saveCampaigns,syncPublicCampaign,syncPrivateDelivery,deliveryConflict,toPublicCampaign,publicationMatches,renderAll,showView,duplicateCampaign,toast,adVerifiedCode,readBillingState,publicationState}}
 function renderAll(){renderTable();renderManagerSummary();if(window.TaskFlowADSOverview?.render&&currentUser)window.TaskFlowADSOverview.render(adsModulesContext());if(window.TaskFlowADSWallet?.onAuth&&currentUser)window.TaskFlowADSWallet.onAuth(adsModulesContext())}
 function fitSummaryMetricValues(){
  // Mantiene las cifras completas cuando caben; usa formato compacto solo si es necesario.
