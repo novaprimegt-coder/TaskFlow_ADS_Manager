@@ -111,6 +111,14 @@ function validBudgetDate(value){
  const stamp=Date.parse(value+"T00:00:00Z");
  return Number.isFinite(stamp)&&new Date(stamp).toISOString().slice(0,10)===value;
 }
+function budgetImpressionQuote(budget,kind,start,end){
+ const cents=Math.round(Number(budget)*100),limit=10000000;
+ if(!Number.isFinite(Number(budget))||!Number.isSafeInteger(cents)||cents<100||cents>1000000000||Math.abs(Number(budget)*100-cents)>0.000001||!['daily','total'].includes(kind))return {valid:false,unit:0,target:0,capped:false};
+ const validDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+ const days=validDate(start)&&validDate(end)&&end>=start?Math.round((Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/86400000)+1:0;
+ const raw=Math.floor(cents/5),total=kind==='total'?raw:days?raw*days:0;
+ return {valid:true,unit:Math.min(limit,raw),target:Math.min(limit,total),capped:raw>limit||total>limit};
+}
 async function sync(req,db){
  const user=await identity(req),x=await body(req),id=String(x?.campaignId||"");
  if(!VALID.test(id))throw Error("BAD_INPUT");
@@ -143,7 +151,7 @@ async function sync(req,db){
  const interestTopics=interests(owner.interestTopics);
  const topicsMatch=JSON.stringify(interestTopics)===JSON.stringify(interests(publicly?.interestTopics));
  const requested=Number(owner.requestedImpressions);
- const requestedImpressions=Number.isSafeInteger(requested)&&requested>=0&&requested<=10000000?requested:0;
+ const requestedImpressions=owner.impressionPricingVersion===1?budgetImpressionQuote(owner.budget,kind,owner.start,owner.end).target:(Number.isSafeInteger(requested)&&requested>=0&&requested<=10000000?requested:0);
  const d=String(owner.start||""),e=String(owner.end||"");
  const start=validBudgetDate(d)?d:null,end=validBudgetDate(e)?e:null;
  const scheduled=(!d||!!start)&&(!e||!!end)&&(!start||!end||end>=start)&&(kind!=="total"||!!(start&&end));

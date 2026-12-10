@@ -1,0 +1,15 @@
+/* V12.5 — independent spacing in the campaign budget form. */
+html body #campaignModal .wizard-page[data-page="3"].active{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:16px!important;min-width:0!important;height:auto!important}
+html body #campaignModal .wizard-page[data-page="3"]> *{min-width:0;max-width:100%;box-sizing:border-box;flex-shrink:0}
+html body #campaignModal .wizard-page[data-page="3"]> :is(.formgrid,.tf-impression-request,.tf-ads-delivery-controls,.tf-ads-ab-test-field,.budget-distribution-block,.section-title){position:relative!important;inset:auto!important;transform:none!important;margin:0!important;clear:both;float:none}
+html body #campaignModal .wizard-page[data-page="3"] :is(.tf-impression-request,.tf-ads-delivery-controls,.tf-ads-ab-test-field,.budget-distribution-block){height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}
+html body #campaignModal .wizard-page[data-page="3"] .formgrid{display:grid!important;gap:16px!important;align-items:start!important;grid-auto-rows:auto!important}
+html body #campaignModal .wizard-page[data-page="3"] .formgrid>.field{margin:0!important;min-width:0!important}
+html body #campaignModal .wizard-page[data-page="3"] .tf-ads-ab-test-field{display:grid!important;gap:10px!important;padding:14px!important}
+html body #campaignModal .wizard-page[data-page="3"] .tf-ads-ab-test-field label{display:flex!important;align-items:flex-start!important;gap:10px!important;line-height:1.5!important}
+html body #campaignModal .wizard-page[data-page="3"] .tf-ads-ab-test-field input{position:static!important;flex:0 0 18px!important;margin:2px 0 0!important;width:18px!important;height:18px!important}
+html body #campaignModal .wizard-page[data-page="3"] .tf-ads-ab-test-field small{margin:0!important;display:block!important;overflow-wrap:anywhere}
+html body #campaignModal .wizard-page[data-page="3"] .tf-impression-request{padding:14px!important;gap:8px!important}
+html body .tf-quote-value{display:block;color:#91eaff!important;font-weight:800!important;font-size:clamp(17px,2vw,21px)!important;line-height:1.35!important;overflow-wrap:anywhere}
+html body #moduleContent .tf-budget-quote-row{margin-top:12px!important;min-width:0;overflow-wrap:anywhere}
+@media(max-width:700px){html body #campaignModal .wizard-page[data-page="3"].active{gap:14px!important}html body #campaignModal .wizard-page[data-page="3"] .formgrid{grid-template-columns:minmax(0,1fr)!important;gap:14px!important}}

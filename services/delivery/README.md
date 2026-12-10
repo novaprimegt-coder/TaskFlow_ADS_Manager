@@ -40,3 +40,6 @@ Los cambios de esta versión no afectan PayPal, cuentas administrativas, campañ
 ### V12.3 — campañas con varios formatos
 
 Una campaña mantiene su ID, presupuesto, facturación diaria, segmentación, fechas y frecuencia. Cada creativo declara su propio `placement`: `banner`, `entry` o `interaction`. Los creativos antiguos heredan el formato de campaña. `multi_placement_v12_3.sql` añade la correspondencia privada, conserva la selección histórica, verifica formato/creativo y devuelve métricas de eventos por formato real. No se autorizan metas contractuales nuevas en campañas mixtas mientras no exista cálculo de inventario verificable por formato. Despliegue coordinado: migración, Edge, puente TaskFlow compatible, y por último administrador ADS. No se crean campañas secundarias ni se multiplica el presupuesto.
+
+### V12.5 — cálculo automático y distribución visual
+Referencia propuesta: 20 impresiones por Q1 (Q0.05 por impresión). Presupuesto diario: estimación por día y meta del período inclusivo si hay fecha final. Sin fecha final no solicita cupo total. Límite de 10 millones; la interfaz señala el límite. No modifica facturación ni promete entrega sin inventario comprobado. Se conserva la meta histórica cuando no cambia presupuesto ni período. El servidor recalcula las metas nuevas (`impressionPricingVersion:1`). No publicar sin LANZAR.

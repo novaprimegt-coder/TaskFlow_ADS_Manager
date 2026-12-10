@@ -18,7 +18,7 @@ function implementation(){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}}
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -145,4 +145,20 @@ test("formatos independientes, campañas históricas y correspondencia privada/p
  assert.match(interfaceHTML,/id="adPlacement"/);
  assert.match(interfaceHTML,/await uploadCreative\(id,a,a\.placement\)/);
  assert.match(server,/delivery_placements:deliveryPlacements/);
+});
+
+test("presupuesto calcula impresiones de forma idéntica en cliente y servidor",()=>{
+ const client={window:{}};
+ runInNewContext(readFileSync(new URL("../../../ads-impression-quote-v12-5.js",import.meta.url),"utf8"),client);
+ const quote=client.window.TaskFlowADSQuote,serverQuote=implementation().budgetImpressionQuote;
+ for(const args of [[1,"total","2026-12-10","2026-12-12"],[10,"daily","2026-12-10","2026-12-12"],[10,"daily","2026-12-10",""],[2.37,"total","",""],[10000000,"daily","2026-12-10","2026-12-12"],[0,"total","",""],[1.234,"total","",""]])assert.deepEqual({...quote.quote(...args)},{...serverQuote(...args)});
+ assert.equal(quote.quote(1,"total","","").target,20);
+ assert.equal(quote.quote(10,"daily","2026-12-10","2026-12-12").target,600);
+ assert.equal(quote.quote(10,"daily","2026-12-10","").unit,200);
+ assert.equal(quote.quote(10,"daily","2026-12-10","").target,0);
+ assert.equal(quote.fields({budget:10,budgetType:"total",start:"",end:"",requestedImpressions:17},10,"total","","").requestedImpressions,17);
+ assert.equal(quote.fields({budget:10,budgetType:"total",requestedImpressions:17},20,"total","","").requestedImpressions,400);
+ assert.match(server,/owner\.impressionPricingVersion===1\?budgetImpressionQuote/);
+ assert.match(interfaceHTML,/id="requestedImpressions" type="hidden"/);
+ assert.doesNotMatch(modules,/data-tf-impression-request=/);
 });
