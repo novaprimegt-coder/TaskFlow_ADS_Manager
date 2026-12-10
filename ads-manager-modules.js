@@ -596,6 +596,16 @@ function budgetDayCount(start,end){
  const days=Math.round((Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/86400000)+1;
  return days>=1?days:0;
 }
+function quoteMarkup(c){
+ const quote=window.TaskFlowADSQuote.quote(c.budget,c.budgetType||'daily',c.start,c.end);
+ return !quote.valid?'—':number(quote.unit)+(c.budgetType==='total'?' en total':' por día')+(c.budgetType!=='total'&&quote.target?' · '+number(quote.target)+' en el período':'')+(quote.capped?' · límite del sistema':'');
+}
+function refreshBudgetRow(row){
+ if(!row)return;
+ const field=k=>row.querySelector('[data-tf-'+k+']')?.value||'';
+ const out=row.querySelector('[data-tf-budget-quote]');
+ if(out)out.textContent=quoteMarkup({budget:field('budget'),budgetType:field('budget-type'),start:field('budget-start'),end:field('budget-end')});
+}
 function budgetRows(api){
  return api.campaigns.map(c=>{
   const id=esc(c.id),name=esc(c.name),kind=c.budgetType==='total'?'total':'daily';
@@ -615,7 +625,7 @@ function budgetRows(api){
    '<label>Frecuencia<select aria-label="Máximo de selecciones por sesión para '+name+'" data-tf-budget-frequency="'+id+'">'+[1,2,3].map(n=>'<option value="'+n+'"'+(n===([1,2,3].includes(Number(c.frequencyCap))?Number(c.frequencyCap):3)?' selected':'')+'>'+n+' por sesión y día</option>').join('')+'</select></label>'+
    '<label class="tf-budget-ab-toggle">Prueba A/B<input aria-label="Prueba A/B para '+name+'" data-tf-budget-abtest="'+id+'" type="checkbox"'+(c.abTest===true?' checked':'')+(!hasComparableCreatives(c)?' disabled':'')+'></label>'+
    '<button data-tf-action="budget-save" data-id="'+id+'" type="button">Guardar presupuesto</button></div>'+
-    '<div class="tf-impression-request-row"><label>Meta de impresiones solicitada<input type="number" min="0" max="10000000" step="1" inputmode="numeric" aria-label="Impresiones solicitadas para '+name+'" data-tf-impression-request="'+id+'" value="'+esc(Number(c.requestedImpressions)||0)+'"></label><button type="button" data-tf-action="impression-request" data-id="'+id+'">Solicitar evaluación</button><small>No es una garantía: se valida el inventario histórico antes de autorizar un cupo.</small></div></article>';
+    '<div class="tf-impression-request-row tf-budget-quote-row"><div><b>Impresiones según presupuesto</b><output data-tf-budget-quote="'+id+'" class="tf-quote-value" aria-live="polite">'+esc(quoteMarkup(c))+'</output><small>Q0.05 por impresión como referencia. El cupo necesita validación de capacidad. La meta anterior se conserva si no cambias el presupuesto ni el período.</small></div></div></article>';
  }).join('')||'<p class="tf-tool-empty">No hay campañas con presupuesto.</p>';
 }
 function budgets(api){
@@ -639,27 +649,6 @@ function settings(api){
  section('Perfil comercial','<form id="tfAdsSettingsForm" class="tf-tool-form"><label>Responsable<input name="ownerName" maxlength="100" required value="'+esc(api.currentUser?.name||'')+'"></label><label>Nombre de la empresa<input name="businessName" maxlength="120" required value="'+esc(api.currentUser?.company||'')+'"></label><label>Correo electrónico (solo lectura)<input disabled value="'+esc(api.currentUser?.email||'')+'"></label><button type="submit">Guardar perfil</button><p id="tfAdsSettingsMessage" role="status"></p></form>')+
  section('Acceso y conexión','<div class="tf-tool-buttons"><button type="button" data-tf-action="settings-recovery">Enviar enlace para cambiar contraseña</button><button type="button" data-tf-action="settings-connection">Comprobar conexión</button><button type="button" data-settings-logout>Cerrar sesión</button></div><p id="tfAdsSecurityMessage" class="tf-tool-note" role="status">El enlace de recuperación se enviará al correo asociado con tu cuenta.</p>')+
  (api.isAdsAdmin?section('Administración de campañas','<button type="button" data-settings-admin>Ir a Control ADS</button>'):''));
-}
-async function requestImpressions(button,id){
- const api=current,c=api?.campaigns.find(x=>x.id===id);
- if(!api||!c||!api.currentUser||!api.fbDb)return;
- const input=api.root.querySelector('[data-tf-impression-request="'+CSS.escape(id)+'"]');
- if(!input)return;
- const amount=Number(input.value);
- if(!Number.isSafeInteger(amount)||amount<0||amount>10000000){
-  api.toast('La solicitud debe ser un número entero de 0 a 10,000,000 impresiones.');return;
- }
- if(amount===Number(c.requestedImpressions||0)){api.toast('La solicitud ya tiene esa cantidad.');return}
- button.disabled=true;
- try{
-  const ref=api.fbDb.collection('users').doc(api.currentUser.id).collection('adsCampaigns').doc(id);
-  await api.withDeadline(ref.update({requestedImpressions:amount,updatedAt:new Date().toISOString()}),20000,'No se pudo guardar la solicitud.');
-  c.requestedImpressions=amount;api.saveCampaigns();api.renderAll();
-  const synced=await api.syncPrivateDelivery?.(id);
-  if(view==='billing'){api.root.innerHTML=budgets(api);window.TaskFlowADSWallet?.mount?.(api);void paintImpressionCommitments(api)}
-  api.toast(synced?'Solicitud registrada; pendiente de evaluación de capacidad.':'Solicitud guardada; falta sincronizar el distribuidor privado.');
- }catch(error){api.toast('No se pudo guardar la solicitud: '+String(error?.message||'Error de conexión'))}
- finally{if(button.isConnected)button.disabled=false}
 }
 async function paintImpressionCommitments(api){
  const target=api.root.querySelector('#tfImpressionProgress'),owner=api.currentUser?.id;
@@ -701,7 +690,7 @@ async function changeBudget(button,id){
  if(equalAmount&&kind===(c.budgetType==='total'?'total':'daily')&&start===String(c.start||'')&&end===String(c.end||'')&&deliveryStrategy===(c.deliveryStrategy||'balanced')&&frequencyCap===([1,2,3].includes(Number(c.frequencyCap))?Number(c.frequencyCap):3)&&abTest===(c.abTest===true)){api.toast('El presupuesto y su período ya tienen esos valores.');return}
  button.disabled=true;button.textContent='Guardando…';
  try{
-  const data={budget:amount,budgetType:kind,start,end,deliveryStrategy,frequencyCap,abTest,updatedAt:new Date().toISOString()};
+  const data={budget:amount,budgetType:kind,start,end,deliveryStrategy,frequencyCap,abTest,...window.TaskFlowADSQuote.fields(c,amount,kind,start,end),updatedAt:new Date().toISOString()};
   if(c.approvalStatus==='approved')data.approvalStatus='pending';
   const ref=api.fbDb.collection('users').doc(api.currentUser.id).collection('adsCampaigns').doc(c.id);
   const batch=api.fbDb.batch();batch.update(ref,data);
@@ -740,7 +729,9 @@ async function saveSettings(){
 function wire(root){
  if(mounted.has(root))return;mounted.add(root);
  root.addEventListener('submit',e=>{if(e.target.id==='tfAdsSettingsForm'){e.preventDefault();void saveSettings()}else if(e.target.id==='tfAudiencePresetForm'){e.preventDefault();void saveAudiencePreset()}});
+ root.addEventListener('change',e=>{if(e.target.matches?.('[data-tf-budget],[data-tf-budget-type],[data-tf-budget-start],[data-tf-budget-end]'))refreshBudgetRow(e.target.closest('.tf-budget-row'))});
  root.addEventListener('input',e=>{
+  if(e.target.matches?.('[data-tf-budget],[data-tf-budget-type],[data-tf-budget-start],[data-tf-budget-end]'))refreshBudgetRow(e.target.closest('.tf-budget-row'));
   const kind=e.target.dataset.tfSearch;
   if(kind==='audiences'){const el=root.querySelector('[data-tf-results="audiences"]');if(el)el.innerHTML=audienceRows(current,e.target.value)}
   if(kind==='creatives'){const el=root.querySelector('[data-tf-results="creatives"]');if(el)el.innerHTML=creativeRows(current,e.target.value)}
@@ -796,7 +787,7 @@ function wire(root){
      api.toast(failed?'Algunas campañas no pudieron sincronizarse.':'Sincronización privada confirmada.');
     }finally{btn.disabled=false}
    })();
-   else if(action==='impression-request')void requestImpressions(btn,id);
+
     else if(action==='budget-save')void changeBudget(btn,id);
   else if(action==='conversion-setup'||action==='conversion-rotate')void (async()=>{
     const api=current,rotate=action==='conversion-rotate',notice=root.querySelector('#tfAdsConversionStatus');

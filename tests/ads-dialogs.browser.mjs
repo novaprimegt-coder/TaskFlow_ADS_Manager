@@ -1,5 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const path=p=>fileURLToPath(new URL('../'+p,import.meta.url));
 const browser=await chromium.launch({headless:true});
@@ -45,5 +46,19 @@ try{
  await page.getByRole('option',{name:'Zona 59',exact:true}).click();
  assert.equal(await page.locator('#country').inputValue(),'zone59');
  assert.equal(nativeDialogs,0);
- console.log('Mobile select, dynamic fields, native events, cancellation and confirmation verified.');
+ const html=readFileSync(path('index.html'),'utf8');
+ const page3=html.match(/<section class="wizard-page" data-page="3">[\s\S]*?<\/section>/)[0].replace('class="wizard-page"','class="wizard-page active"');
+ const embedded=[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(m=>m[1]).join('\n');
+ await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><div id="campaignModal">'+page3+'</div>');
+ await page.addStyleTag({content:embedded});
+ await page.addStyleTag({path:path('ads-visual-consistency-v20261119.css')});
+ await page.addStyleTag({path:path('ads-budget-spacing-v12-5.css')});
+ for(const width of [320,360,390,768,1280]){
+  await page.setViewportSize({width,height:800});
+  const rects=await page.locator('[data-page="3"] > .formgrid,[data-page="3"] > .tf-impression-request,[data-page="3"] > .tf-ads-delivery-controls,[data-page="3"] > .tf-ads-ab-test-field,[data-page="3"] > .budget-distribution-block').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right}}));
+  assert.equal(rects.length,5);
+  for(let i=1;i<rects.length;i++)assert.ok(rects[i].top-rects[i-1].bottom>=12,'No adjacent section overlap at '+width);
+  assert.ok((await page.locator('.tf-ads-ab-test-field').boundingBox()).width>0);
+ }
+ console.log('Mobile select, confirmations and budget-section spacing verified.');
 }finally{await browser.close()}
