@@ -43,6 +43,10 @@ BEGIN
   LEFT JOIN public.taskflow_ads_delivery_campaigns c ON c.campaign_id=d.campaign_id
   WHERE d.charge_day < v_today-1
     AND COALESCE(c.impression_goal,0)=0
+    AND NOT EXISTS (
+      SELECT 1 FROM public.taskflow_ads_delivery_credits z
+      WHERE z.credit_key='zero:'||d.campaign_id||':'||to_char(d.charge_day,'YYYYMMDD')
+    )
     AND NOT EXISTS(
       SELECT 1 FROM public.taskflow_ads_delivery_selections s
       WHERE s.campaign_id=d.campaign_id AND s.impression_at IS NOT NULL
@@ -72,11 +76,17 @@ BEGIN
  -- Una meta simplemente solicitada (sin autorización) no se factura como compromiso.
  FOR v IN
   SELECT c.campaign_id,c.owner_uid,c.impression_goal,c.goal_delivered,
-         COALESCE(sum(d.usd_debit_cents),0)::bigint AS charged
+         (COALESCE(sum(d.usd_debit_cents),0)-
+          COALESCE((SELECT sum(z.amount_cents)
+           FROM public.taskflow_ads_delivery_credits z
+           WHERE z.campaign_id=c.campaign_id AND z.reason='zero_impression_day'),0)
+         )::bigint AS charged
   FROM public.taskflow_ads_delivery_campaigns c
   JOIN public.taskflow_ads_daily_charges d ON d.campaign_id=c.campaign_id AND d.owner_uid=c.owner_uid
   WHERE c.impression_goal>0 AND c.goal_approved_at IS NOT NULL
     AND c.end_date IS NOT NULL AND c.end_date < v_today-1
+    AND NOT EXISTS (SELECT 1 FROM public.taskflow_ads_delivery_credits z
+     WHERE z.credit_key='goal:'||c.campaign_id)
   GROUP BY c.campaign_id,c.owner_uid,c.impression_goal,c.goal_delivered
   HAVING sum(d.usd_debit_cents)>0
   ORDER BY c.campaign_id LIMIT 500
