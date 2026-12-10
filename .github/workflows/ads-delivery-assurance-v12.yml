@@ -65,3 +65,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f services/delivery/credits_v12.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/viewability_v12.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/tests/assertions.sql
+          psql -v ON_ERROR_STOP=1 -f services/delivery/multi_placement_v12_3.sql
+          psql -v ON_ERROR_STOP=1 -f services/delivery/tests/multi-placement.sql

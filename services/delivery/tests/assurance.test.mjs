@@ -18,7 +18,7 @@ function implementation(){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}}
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -131,4 +131,18 @@ test("No contratar impresiones con inventario de otra audiencia",()=>{
   assert.equal(unproven({...broad,...change}),true,JSON.stringify(change));
  assert.match(server,/if\(hasUnprovenGoalTargeting\(owner\)\)/);
  assert.match(server,/if\(hasUnprovenGoalTargeting\(pub\)\)/);
+});
+
+test("formatos independientes, campañas históricas y correspondencia privada/pública",()=>{
+ const {creativePlacementMap:map,matchingCreativePlacements:match,eligibleOnPublic:eligible}=implementation();
+ const legacy={campaignId:"cmp_1",status:"active",approvalStatus:"approved",placement:"banner",ads:[{id:"ad_1"}]};
+ assert.equal(map(legacy).ad_1,"banner");
+ const mixed={...legacy,ads:[{id:"ad_1",placement:"banner"},{id:"ad_2",placement:"entry"},{id:"ad_3",placement:"interaction"}]};
+ for(const p of ["banner","entry","interaction"])assert.equal(eligible(mixed,"cmp_1",p),true);
+ assert.equal(eligible(legacy,"cmp_1","entry"),false);
+ assert.equal(match(mixed,{...mixed,ads:[{id:"ad_1",placement:"entry"}]}),null);
+ assert.equal(match(mixed,mixed).ad_3,"interaction");
+ assert.match(interfaceHTML,/id="adPlacement"/);
+ assert.match(interfaceHTML,/await uploadCreative\(id,a,a\.placement\)/);
+ assert.match(server,/delivery_placements:deliveryPlacements/);
 });

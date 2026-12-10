@@ -338,14 +338,17 @@ async function applyAudiencePreset(button,id){
  }catch(e){api.toast('No se pudo aplicar: '+(e.message||'Comprueba la conexión.'));button.disabled=false;button.textContent='Aplicar segmentación'}
 }
 
+function adPlacement(c,a){return a?.placement||c.placement}
+function campaignPlacements(c){const labels={banner:'Banner',entry:'Inicio / ingreso',interaction:'Bonificado / interacción'};return [...new Set((c.ads||[]).map(a=>adPlacement(c,a)))].map(p=>labels[p]||'—').join(' · ')||labels[c.placement]||'—'}
+function hasComparableCreatives(c){const ads=c.ads||[];return ads.some((a,i)=>ads.some((b,j)=>i!==j&&adPlacement(c,a)===adPlacement(c,b)))}
 function creativeData(api){const arr=[];api.campaigns.forEach(c=>(c.ads||[]).forEach(a=>arr.push({campaign:c,ad:a,media:a.mediaMeta||{}})));return arr}
 function creativeRows(api,filter){
- const entries=creativeData(api).filter(x=>([x.ad.name,x.campaign.name,x.campaign.placement,x.media.kind,api.adVerifiedCode?.(x.campaign.id,x.ad.id)||''].join(' ')).toLowerCase().includes(filter.toLowerCase()));
+ const entries=creativeData(api).filter(x=>([x.ad.name,x.campaign.name,adPlacement(x.campaign,x.ad),x.media.kind,api.adVerifiedCode?.(x.campaign.id,x.ad.id)||''].join(' ')).toLowerCase().includes(filter.toLowerCase()));
  return entries.map(({campaign:c,ad:a,media:m})=>{
-  const src=safe(a.src),image=src&&m.kind!=='video',video=src&&m.kind==='video',spec=specs[c.placement]||'Formato sin definir';
+  const src=safe(a.src),image=src&&m.kind!=='video',video=src&&m.kind==='video',spec=specs[adPlacement(c,a)]||'Formato sin definir';
   const code=String(api.adVerifiedCode?.(c.id,a.id)||''),verified=/^[0-9]{6}$/.test(code);
-  const valid=!!src&&((c.placement==='banner'&&([1200,2400].includes(Number(m.width))&&Number(m.height)===Number(m.width)*.15))||(c.placement!=='banner'&&([1080,2160].includes(Number(m.width))&&Number(m.height)===Number(m.width)*16/9)))&&(m.kind!=='video'||(Number(m.duration)>=9.95&&Number(m.duration)<=180.05));
-  return '<article class="tf-tool-creative"><div class="tf-tool-media">'+(image?'<img loading="lazy" decoding="async" alt="Creativo de '+esc(c.name)+'" src="'+esc(src)+'">':video?'<span class="tf-tool-play">VIDEO</span>':'<span>Sin archivo</span>')+'</div><div class="tf-tool-creative-data"><b>'+esc(a.name||'Anuncio')+'</b>'+(verified?'<small class="tf-ads-id-code">Código ADS · '+esc(code)+'</small>':'')+'<span>'+esc(c.name)+'</span><small>'+esc((m.width||'—')+' × '+(m.height||'—'))+' · '+esc(spec)+'</small><small>'+esc(c.placement==='banner'?'Banner':c.placement==='entry'?'Ingreso':'Interacción')+' · '+esc(objective[c.objective]||'')+'</small><strong class="'+(valid?'tf-tool-success':'tf-tool-warning')+'">'+(valid?'Archivo conforme a formato':'Archivo pendiente o no conforme')+'</strong><div class="tf-tool-buttons"><button type="button" data-tf-action="creative-preview" data-id="'+esc(c.id)+'" data-ad="'+esc(a.id)+'" '+(!src?'disabled':'')+'>Vista previa</button><button type="button" data-tf-action="creative-edit" data-id="'+esc(c.id)+'" data-ad="'+esc(a.id)+'">Editar creativo</button></div></div></article>'
+  const valid=!!src&&!a.pendingMediaLocal&&!(adPlacement(c,a)==='banner'&&m.kind==='video')&&((adPlacement(c,a)==='banner'&&([1200,2400].includes(Number(m.width))&&Number(m.height)===Number(m.width)*.15))||(adPlacement(c,a)!=='banner'&&([1080,2160].includes(Number(m.width))&&Number(m.height)===Number(m.width)*16/9)))&&(m.kind!=='video'||(Number(m.duration)>=9.95&&Number(m.duration)<=180.05));
+  return '<article class="tf-tool-creative"><div class="tf-tool-media">'+(image?'<img loading="lazy" decoding="async" alt="Creativo de '+esc(c.name)+'" src="'+esc(src)+'">':video?'<span class="tf-tool-play">VIDEO</span>':'<span>Sin archivo</span>')+'</div><div class="tf-tool-creative-data"><b>'+esc(a.name||'Anuncio')+'</b>'+(verified?'<small class="tf-ads-id-code">Código ADS · '+esc(code)+'</small>':'')+'<span>'+esc(c.name)+'</span><small>'+esc((m.width||'—')+' × '+(m.height||'—'))+' · '+esc(spec)+'</small><small>'+esc(adPlacement(c,a)==='banner'?'Banner':adPlacement(c,a)==='entry'?'Ingreso':'Interacción')+' · '+esc(objective[c.objective]||'')+'</small><strong class="'+(valid?'tf-tool-success':'tf-tool-warning')+'">'+(valid?'Archivo conforme a formato':'Archivo pendiente o no conforme')+'</strong><div class="tf-tool-buttons"><button type="button" data-tf-action="creative-preview" data-id="'+esc(c.id)+'" data-ad="'+esc(a.id)+'" '+(!src?'disabled':'')+'>Vista previa</button><button type="button" data-tf-action="creative-edit" data-id="'+esc(c.id)+'" data-ad="'+esc(a.id)+'">Editar creativo</button></div></div></article>'
  }).join('')||'<p class="tf-tool-empty">No hay anuncios que coincidan.</p>';
 }
 
@@ -363,7 +366,7 @@ function adSets(api){
   const rows=sets.map(c=>{
    const id=esc(c.id);
    return '<article class="tf-adset-entry"><div class="tf-adset-entry-title"><b>'+esc(c.name)+'</b><small>'+esc(c.status==='active'?'Activa':c.status==='paused'?'Pausada':'Borrador')+' · '+esc(c.approvalStatus==='approved'?'Aprobado':c.approvalStatus==='rejected'?'Rechazado':'En revisión')+'</small></div>'+
-    '<div class="tf-adset-details">'+esc(c.placement||'—')+' · '+esc(c.budgetType==='total'?'Total':'Diario')+' '+esc(money(c.budget))+' · '+esc([c.city,c.region,c.country].filter(Boolean).join(', ')||'Ubicación general')+'</div>'+
+    '<div class="tf-adset-details">'+esc(campaignPlacements(c))+' · '+esc(c.budgetType==='total'?'Total':'Diario')+' '+esc(money(c.budget))+' · '+esc([c.city,c.region,c.country].filter(Boolean).join(', ')||'Ubicación general')+'</div>'+
     '<div class="tf-adset-entry-tools"><label>Campaña superior<input data-tf-adset-group="'+id+'" maxlength="120" value="'+esc(c.campaignGroup||c.name||'')+'" aria-label="Agrupación de '+esc(c.name)+'"></label>'+
     '<button type="button" data-tf-action="adset-group-save" data-id="'+id+'">Guardar grupo</button>'+
     '<button type="button" data-tf-action="adset-edit" data-id="'+id+'">Editar conjunto</button>'+
@@ -396,7 +399,7 @@ async function saveAdSetGroup(btn,id){
 function creatives(api){
  const entries=creativeData(api);
  return wrap('Biblioteca de creativos','Previsualiza archivos reales, comprueba tamaños y abre directamente el editor del anuncio seleccionado.',
- '<div class="tf-tool-kpis">'+mini(entries.length,'Anuncios')+mini(entries.filter(x=>x.media.kind==='video').length,'Videos')+mini(entries.filter(x=>x.campaign.placement==='banner').length,'Banners')+'</div>'+
+ '<div class="tf-tool-kpis">'+mini(entries.length,'Anuncios')+mini(entries.filter(x=>x.media.kind==='video').length,'Videos')+mini(entries.filter(x=>adPlacement(x.campaign,x.ad)==='banner').length,'Banners')+'</div>'+
  section('Archivos por campaña','<label class="tf-tool-search">Buscar creativo<input type="search" data-tf-search="creatives" placeholder="Creativo, campaña o formato"></label><div class="tf-tool-gallery" data-tf-results="creatives">'+creativeRows(api,'')+'</div>'));
 }
 
@@ -545,7 +548,7 @@ function reportContent(api,data){
  for(const m of Object.values(data.campaigns))for(const [day,row] of Object.entries(m.byDay||{})){if(!/^\d{8}$/.test(day))continue;const d=daily[day]||(daily[day]={impressions:0,clicks:0});d.impressions+=Number(row.impressions)||0;d.clicks+=Number(row.clicks)||0}
  const days=Object.keys(daily).sort().slice(-14),max=Math.max(1,...days.map(d=>daily[d].impressions));
  const bars=days.map(day=>'<div class="tf-tool-bar-item" title="'+esc(day)+' · '+esc(number(daily[day].impressions))+' impresiones / '+esc(number(daily[day].clicks))+' clics"><i style="height:'+Math.max(2,Math.round(daily[day].impressions/max*100))+'%"></i><small>'+day.slice(6,8)+'/'+day.slice(4,6)+'</small></div>').join('');
- const rows=api.campaigns.map(c=>{const m=data.campaigns[c.id];return '<tr><td><b>'+esc(c.name)+'</b><small>'+esc(objective[c.objective]||c.objective||'')+'</small>'+(m?.partial?'<small class="tf-tool-warning">Datos parciales</small>':'')+'</td><td>'+metricValue(m,'impressions')+'</td><td>'+metricValue(m,'clicks')+'</td><td>'+(m?esc((Number(m.ctr)||0).toFixed(2))+' %':'—')+'</td><td>'+esc(c.placement||'—')+'</td></tr>'}).join('');
+ const rows=api.campaigns.map(c=>{const m=data.campaigns[c.id];return '<tr><td><b>'+esc(c.name)+'</b><small>'+esc(objective[c.objective]||c.objective||'')+'</small>'+(m?.partial?'<small class="tf-tool-warning">Datos parciales</small>':'')+'</td><td>'+metricValue(m,'impressions')+'</td><td>'+metricValue(m,'clicks')+'</td><td>'+(m?esc((Number(m.ctr)||0).toFixed(2))+' %':'—')+'</td><td>'+esc(campaignPlacements(c))+'</td></tr>'}).join('');
  const perAd=api.campaigns.flatMap(c=>{const m=data.campaigns[c.id];return (c.ads||[]).map(a=>({c,a,m:m?(m.byAd?.[a.id]||{impressions:0,clicks:0}):null}))}).map(({c,a,m})=>'<tr><td>'+esc(a.name||'Anuncio')+'<small>'+esc(c.name)+'</small></td><td>'+metricValue(m,'impressions')+'</td><td>'+metricValue(m,'clicks')+'</td><td>'+(m&&Number(m.impressions)?(100*Number(m.clicks||0)/Number(m.impressions)).toFixed(2)+' %':m?'0.00 %':'—')+'</td></tr>').join('');
 
  // Datos confirmados; grupos no disponibles se muestran sin atribuciones inventadas.
@@ -558,7 +561,13 @@ function reportContent(api,data){
   return '<tr><td><b>'+esc(labels[key]||key)+'</b><small>'+group.length+' campaña(s) · '+known.length+' con métricas'+(partial?' · parcial':'')+'</small></td><td>'+(has?number(impressions):group.length?'—':'0')+'</td><td>'+(has?number(clicks):group.length?'—':'0')+'</td><td>'+(has?((impressions?100*clicks/impressions:0).toFixed(2))+' %':group.length?'—':'0.00 %')+'</td></tr>';
  }).join('');
  const breakdownTable=rows=>'<div class="tf-tool-table-scroll"><table class="tf-tool-table"><thead><tr><th>Grupo</th><th>Impresiones</th><th>Clics</th><th>CTR</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
- const formatBreakdown=breakdownTable(breakdownRows('placement',{banner:'Banner',entry:'Ingreso',interaction:'Interacción'},['banner','entry','interaction']));
+ const formatBreakdown=breakdownTable(['banner','entry','interaction'].map(key=>{
+  const known=api.campaigns.filter(c=>data.campaigns[c.id]&&data.campaigns[c.id].byPlacement);
+  const count=known.reduce((sum,c)=>sum+(Number(data.campaigns[c.id].byPlacement[key]?.impressions)||0),0);
+  const clicks=known.reduce((sum,c)=>sum+(Number(data.campaigns[c.id].byPlacement[key]?.clicks)||0),0);
+  const partial=known.length<api.campaigns.length;
+  return '<tr><td><b>'+esc(({banner:'Banner',entry:'Ingreso',interaction:'Bonificado / interacción'})[key])+'</b><small>'+known.length+' campañas con datos'+(partial?' · parcial':'')+'</small></td><td>'+(known.length?number(count):'—')+'</td><td>'+(known.length?number(clicks):'—')+'</td><td>'+(known.length?(count?100*clicks/count:0).toFixed(2)+' %':'—')+'</td></tr>';
+ }).join(''));
  const objectiveBreakdown=breakdownTable(breakdownRows('objective',objective,Object.keys(objective)));
  return '<div class="tf-tool-kpis">'+mini(hasAny&&!t.known?'—':number(t.impressions),'Impresiones','Eventos confirmados')+mini(hasAny&&!t.known?'—':number(t.clicks),'Clics','Clics confirmados')+mini(hasAny&&!t.known?'—':t.ctr.toFixed(2)+' %','CTR','Clics / impresiones')+mini(t.known+'/'+api.campaigns.length,'Campañas consultadas')+'</div>'+
  (data.failed.length?'<p class="tf-tool-warning">'+data.failed.length+' campaña(s) con métricas no disponibles. No se muestran datos estimados.</p>':'')+
@@ -604,7 +613,7 @@ function budgetRows(api){
    '<label>Finalización<input aria-label="Finalización para '+name+'" data-tf-budget-end="'+id+'" type="date" value="'+esc(c.end||'')+'"></label>'+
    '<label>Estrategia<select aria-label="Estrategia de entrega para '+name+'" data-tf-budget-strategy="'+id+'"><option value="balanced"'+(!['reach','steady'].includes(c.deliveryStrategy)?' selected':'')+'>Equilibrada</option><option value="reach"'+(c.deliveryStrategy==='reach'?' selected':'')+'>Maximizar oportunidades</option><option value="steady"'+(c.deliveryStrategy==='steady'?' selected':'')+'>Reducir repeticiones</option></select></label>'+
    '<label>Frecuencia<select aria-label="Máximo de selecciones por sesión para '+name+'" data-tf-budget-frequency="'+id+'">'+[1,2,3].map(n=>'<option value="'+n+'"'+(n===([1,2,3].includes(Number(c.frequencyCap))?Number(c.frequencyCap):3)?' selected':'')+'>'+n+' por sesión y día</option>').join('')+'</select></label>'+
-   '<label class="tf-budget-ab-toggle">Prueba A/B<input aria-label="Prueba A/B para '+name+'" data-tf-budget-abtest="'+id+'" type="checkbox"'+(c.abTest===true?' checked':'')+((c.ads||[]).length<2?' disabled':'')+'></label>'+
+   '<label class="tf-budget-ab-toggle">Prueba A/B<input aria-label="Prueba A/B para '+name+'" data-tf-budget-abtest="'+id+'" type="checkbox"'+(c.abTest===true?' checked':'')+(!hasComparableCreatives(c)?' disabled':'')+'></label>'+
    '<button data-tf-action="budget-save" data-id="'+id+'" type="button">Guardar presupuesto</button></div>'+
     '<div class="tf-impression-request-row"><label>Meta de impresiones solicitada<input type="number" min="0" max="10000000" step="1" inputmode="numeric" aria-label="Impresiones solicitadas para '+name+'" data-tf-impression-request="'+id+'" value="'+esc(Number(c.requestedImpressions)||0)+'"></label><button type="button" data-tf-action="impression-request" data-id="'+id+'">Solicitar evaluación</button><small>No es una garantía: se valida el inventario histórico antes de autorizar un cupo.</small></div></article>';
  }).join('')||'<p class="tf-tool-empty">No hay campañas con presupuesto.</p>';
@@ -687,7 +696,7 @@ async function changeBudget(button,id){
  if(kind==='total'&&!end){api.toast('El presupuesto total necesita una fecha de finalización.');return}
  if(end&&!budgetDayCount(start,end)){api.toast('La fecha final debe ser válida y no anterior a la fecha de inicio.');return}
   if(!['balanced','reach','steady'].includes(deliveryStrategy)||![1,2,3].includes(frequencyCap)){api.toast('Revisa la estrategia y frecuencia de entrega.');return}
- if(abTest&&(c.ads||[]).length<2){api.toast('La prueba A/B necesita al menos dos creativos.');return}
+ if(abTest&&!hasComparableCreatives(c)){api.toast('La prueba A/B necesita dos creativos del mismo formato.');return}
  const equalAmount=Math.round(amount*100)===Math.round((Number(c.budget)||0)*100);
  if(equalAmount&&kind===(c.budgetType==='total'?'total':'daily')&&start===String(c.start||'')&&end===String(c.end||'')&&deliveryStrategy===(c.deliveryStrategy||'balanced')&&frequencyCap===([1,2,3].includes(Number(c.frequencyCap))?Number(c.frequencyCap):3)&&abTest===(c.abTest===true)){api.toast('El presupuesto y su período ya tienen esos valores.');return}
  button.disabled=true;button.textContent='Guardando…';

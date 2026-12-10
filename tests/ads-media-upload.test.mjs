@@ -35,7 +35,7 @@ test("un cambio de formato no borra archivos y se solicita permiso para sustitui
 test("persistencia y recuperación: copia local, ID estable, borrador remoto sin publicación",()=>{
  assert.match(html,/function mediaEditorCampaignId\(\)/);
  assert.match(html,/storeDraftMedia\(id,\[\{id:ad\.id,_blob:file\}\]\)/);
- assert.match(html,/await uploadCreative\(id,a,c\.placement\)/);
+ assert.match(html,/await uploadCreative\(id,a,a\.placement\)/);
  assert.doesNotMatch(html,/if\(remoteSaved&&!pending\)void clearDraftMedia\(id\)/);
  assert.match(html,/!a\.pendingMediaLocal&&creativeFitsPlacement/);
  assert.match(html,/if\(a\.src&&a\.mediaMeta&&!a\.pendingMediaLocal\)continue/);
@@ -105,4 +105,18 @@ test("guardar foto no cambia avatar anterior si la confirmación falla",async()=
  runInNewContext(functionSource("async function updateSidebarProfilePhoto(","function setAuthMode"),ctx);
  await ctx.updateSidebarProfilePhoto({});assert.equal(currentUser.profilePhotoData,"old");assert.equal(renders,0);assert.equal(button.disabled,false);
  fail=false;await ctx.updateSidebarProfilePhoto({});assert.equal(currentUser.profilePhotoData,"new");assert.equal(renders,1);assert.equal(button.disabled,false);
+});
+
+test("una campaña combina formatos con validación independiente y conserva los anuncios de formato único",()=>{
+ const spec={banner:{accept:"image/gif,image/png",width:1200,height:180,hdWidth:2400,hdHeight:360},entry:{accept:"image/png,video/mp4",width:1080,height:1920,hdWidth:2160,hdHeight:3840},interaction:{accept:"image/png,video/mp4",width:1080,height:1920,hdWidth:2160,hdHeight:3840}};
+ const context={placementSpecs:spec,creativeSizeAllowed:(w,h,s)=>(w===s.width&&h===s.height)||(w===s.hdWidth&&h===s.hdHeight),normalizeCampaign:c=>c,validateGoalDestination:()=>null};
+ runInNewContext(functionSource("function creativeFitsPlacement(","async function handleCreativeFile")+functionSource("function campaignReady(c){","const campaignBusy"),context);
+ const banner={placement:"banner",mediaMeta:{kind:"image",mime:"image/gif",width:1200,height:180},src:"https://example.test/banner.gif"};
+ const entry={placement:"entry",mediaMeta:{kind:"video",mime:"video/mp4",width:1080,height:1920,duration:30},src:"https://example.test/entry.mp4"};
+ const interaction={placement:"interaction",mediaMeta:{kind:"image",mime:"image/png",width:2160,height:3840},src:"https://example.test/interaction.png"};
+ assert.equal(context.campaignReady({placement:"banner",ads:[banner,entry,interaction]}),true);
+ assert.equal(context.campaignReady({placement:"banner",ads:[banner,banner]}),true);
+ assert.equal(context.campaignReady({placement:"entry",ads:[{...entry,placement:undefined}]}),true);
+ assert.equal(context.campaignReady({placement:"banner",ads:[banner,{...entry,placement:"banner"}]}),false);
+ assert.equal(context.campaignReady({placement:"banner",ads:[banner,{...interaction,pendingMediaLocal:true}]}),false);
 });
