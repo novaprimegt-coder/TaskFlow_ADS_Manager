@@ -1,0 +1,17 @@
+name: TaskFlow ADS Drive adapter tests
+on:
+  pull_request:
+    paths:
+      - 'services/media-drive/**'
+      - '.github/workflows/ads-drive-adapter.yml'
+permissions:
+  contents: read
+jobs:
+  drive:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/media-drive/drive-client.test.mjs
