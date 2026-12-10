@@ -24,8 +24,10 @@ function interestsForPersonalization(target,selected,verifiedConsentedAge){
  // consintieron el perfilado y cuentan con una afinidad CONFIRMADA.
  // Para descubrir intereses, utilizar anuncios generales, no adjudicar
  // impresiones segmentadas a personas sin historial coincidente.
+ if(target==null||(Array.isArray(target)&&target.length===0))return true;
+ if(!Array.isArray(target))return false;
  const topics=interests(target);
- if(!topics.length)return true;
+ if(!topics.length||topics.length!==target.length)return false;
  if(!Number.isInteger(verifiedConsentedAge)||verifiedConsentedAge<18)return false;
  return selected.length>0&&topics.some(topic=>selected.includes(topic));
 }
