@@ -35,10 +35,11 @@ test("un cambio de formato no borra archivos y se solicita permiso para sustitui
 test("persistencia y recuperación: copia local, ID estable, borrador remoto sin publicación",()=>{
  assert.match(html,/function mediaEditorCampaignId\(\)/);
  assert.match(html,/storeDraftMedia\(id,\[\{id:ad\.id,_blob:file\}\]\)/);
- assert.match(html,/await uploadCreative\(id,a,a\.placement\)/);
+ assert.match(html,/await confirmCreativeForLaunch\(id,a,a\.placement,objective\)/);
  assert.doesNotMatch(html,/if\(remoteSaved&&!pending\)void clearDraftMedia\(id\)/);
  assert.match(html,/!a\.pendingMediaLocal&&creativeFitsPlacement/);
- assert.match(html,/if\(a\.src&&a\.mediaMeta&&!a\.pendingMediaLocal\)continue/);
+ assert.match(html,/await restoreDraftMedia\(c\.id,ads\)/);
+ assert.match(html,/await confirmCreativeForLaunch\(c\.id,a,a\.placement\|\|c\.placement,c\.objective\)/);
  assert.match(html,/function requestCloseMediaEditor/);
  assert.match(html,/El creativo anterior se conserva/);
 });
@@ -119,4 +120,38 @@ test("una campaña combina formatos con validación independiente y conserva los
  assert.equal(context.campaignReady({placement:"entry",ads:[{...entry,placement:undefined}]}),true);
  assert.equal(context.campaignReady({placement:"banner",ads:[banner,{...entry,placement:"banner"}]}),false);
  assert.equal(context.campaignReady({placement:"banner",ads:[banner,{...interaction,pendingMediaLocal:true}]}),false);
+});
+
+test("Lanzar ADS activa sin un segundo clic y conserva las validaciones",()=>{
+ assert.match(html,/step===4\?'Lanzar ADS':'Continuar'/);
+ const source=functionSource("async function saveCampaign(){","async function saveDraft()");
+ assert.match(source,/status:'active',approvalStatus/);
+ assert.match(source,/approvalStatus='pending'/);
+ assert.ok(source.indexOf("await confirmCreativeForLaunch")<source.indexOf("await syncCampaignDoc(c)"));
+ assert.match(source,/await adminReviewCampaign\(c.ownerUid,c.id,true,null,true\)/);
+ assert.match(source,/if\(isAdsAdmin&&autoApprovalEligible\(c\)\)/);
+ assert.match(source,/if\(!campaignReady\(c\)\)throw/);
+ assert.match(source,/msg\('No se pudieron confirmar los cambios/);
+ assert.match(html,/mediaMeta:a.mediaMeta,pendingMediaLocal:false/);
+ assert.doesNotMatch(html,/Uno de los archivos todavía no está disponible/);
+});
+test("reintento remoto y recuperación local sin publicar archivo anterior",async()=>{
+ const spec={accept:"image/gif,video/mp4",width:1080,height:1920};
+ let calls=0,uploaded=0;
+ const ctx={Blob,placementSpecs:{entry:spec},validateGoalDestination:(_,dest)=>dest==="invalid"?"Destino inválido.":"",creativeFitsPlacement:(m,p)=>m?.width===1080&&p==="entry",creativeSizeAllowed:(w,h)=>w===1080&&h===1920,probeCreativeMedia:async()=>{if(++calls===1)throw Error("timeout");return {width:1080,height:1920}},uploadCreative:async(id,a)=>{uploaded++;a.pendingMediaLocal=false;a.src="https://example.test/new.gif";a._blob=null}};
+ runInNewContext(functionSource("async function confirmCreativeForLaunch(","async function prepareCreativeForActivation("),ctx);
+ const ad={name:"Prueba",destination:"https://example.test/contacto",mediaMeta:{kind:"image",mime:"image/gif",width:1080,height:1920},src:"https://example.test/old.gif"};
+ assert.equal(await ctx.confirmCreativeForLaunch("c",ad,"entry","leads"),true);assert.equal(calls,2);
+ await assert.rejects(ctx.confirmCreativeForLaunch("c",{...ad,pendingMediaLocal:true},"entry","leads"),/copia local/);
+ await assert.rejects(ctx.confirmCreativeForLaunch("c",{...ad,destination:"invalid"},"entry","leads"),/Destino inválido/);
+ await assert.rejects(ctx.confirmCreativeForLaunch("c",{...ad,mediaMeta:{width:1}},"entry","leads"),/formato/);
+ const pending={...ad,pendingMediaLocal:true,_blob:new Blob(["gif"],{type:"image/gif"})};
+ assert.equal(await ctx.confirmCreativeForLaunch("c",pending,"entry","leads"),true);
+ assert.equal(uploaded,1);assert.equal(pending.src,"https://example.test/new.gif");
+});
+test("el estado y el progreso pertenecen al pie fijo y no se cortan",()=>{
+ const footer=html.match(/<footer class="wizard-footer tf-launch-footer">[\s\S]*?<\/footer>/)?.[0]||"";
+ assert.ok(footer.indexOf('id="campaignMessage"')<footer.indexOf('id="nextBtn"'));
+ assert.match(footer,/id="campaignProgress"/);
+ assert.match(html,/\.tf-launch-footer\{[^}]*bottom:0!important/);
 });

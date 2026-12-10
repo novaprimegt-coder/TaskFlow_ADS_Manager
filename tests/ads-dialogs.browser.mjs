@@ -82,4 +82,20 @@ try{
  const rects=await page.locator('.tf-ads-audience-mode label').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right}}));
  assert.ok(rects[1].top>=rects[0].bottom+8,'Audience controls remain separated on mobile');
  console.log('Default general audience, historic choice, confirmation and compact layout verified.');
+ // Use actual inline styles and campaign markup, with no network or login.
+ const launchSource=readFileSync(path('index.html'),'utf8');
+ const modalStart=launchSource.indexOf('<div class="modal" hidden="" id="campaignModal">');
+ const modalEnd=launchSource.indexOf('<div class="toast" id="toast">',modalStart);
+ assert.ok(modalStart>=0&&modalEnd>modalStart);
+ const css=[...launchSource.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m=>m[1]).join('\n');
+ await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style>'+launchSource.slice(modalStart,modalEnd));
+ await page.evaluate(()=>{document.getElementById('campaignModal').hidden=false;document.querySelectorAll('.wizard-page').forEach(n=>n.classList.toggle('active',n.dataset.page==='4'));document.getElementById('nextBtn').textContent='Lanzar ADS';document.getElementById('campaignProgressPanel').hidden=false;document.getElementById('campaignMessage').textContent='Cargando archivo publicitario: 12 %...';const p=document.getElementById('campaignProgress');p.hidden=false;p.value=12;});
+ for(const viewport of [{width:320,height:568},{width:360,height:740},{width:412,height:850},{width:1280,height:800}]){
+  await page.setViewportSize(viewport);
+  await page.locator('#nextBtn').scrollIntoViewIfNeeded();
+  const r=await page.evaluate(()=>{const rect=id=>{const x=document.getElementById(id).getBoundingClientRect();return {top:x.top,bottom:x.bottom,left:x.left,right:x.right}};return {message:rect('campaignMessage'),progress:rect('campaignProgress'),next:rect('nextBtn'),draft:rect('draftBtn'),back:rect('backBtn')}});
+  for(const [id,v] of Object.entries(r)){assert.ok(v.top>=-1&&v.bottom<=viewport.height+1&&v.left>=-1&&v.right<=viewport.width+1,id+' visible at '+JSON.stringify(viewport)+': '+JSON.stringify(v));}
+  assert.ok(r.progress.top>=r.message.bottom&&r.next.top>=r.progress.bottom,'Progress and actions must not overlap');
+ }
+ console.log('Launch progress and buttons visible on mobile and desktop.');
 }finally{await browser.close()}
