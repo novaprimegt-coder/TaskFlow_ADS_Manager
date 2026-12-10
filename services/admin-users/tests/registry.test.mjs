@@ -122,13 +122,14 @@ test("La eliminación del registro está restringida al propietario autenticado"
 });
 test("Entrada inválida y métodos ajenos no pueden enumerar usuarios",async()=>{
  const h=server();
- assert.equal((await h.handler(req("/admin/users?page=-1",{token:"good-admin"}))).status,400);
+ assert.equal((await h.handler(req("/admin/users?page=-1",{token:"central"}))).status,400);
  assert.equal((await h.handler(req("/admin/users",{method:"DELETE",token:"good-admin"}))).status,405);
  assert.equal((await h.handler(req("/unknown",{token:"good-admin"}))).status,404);
 });
 test("El panel administrativo requiere permiso firmado y no expone vistas a anunciantes",()=>{
  assert.match(index,/if\(!isAdsAdmin\)/);
- assert.match(index,/getAdminClaim\(admin\)/);
+ assert.match(index,/async function centralUsersToken\(\)/);
+ assert.match(index,/getIdTokenResult\(true\)/);
  assert.match(index,/tfCentralUsersHubPanel/);
  assert.match(index,/tfAdsCentralUsersNav/);
  assert.match(index,/centralUsersAccount\(\)/);
