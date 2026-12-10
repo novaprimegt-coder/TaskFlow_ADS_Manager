@@ -44,8 +44,13 @@ function state(label,allowed){text('tfWalletState',label);const button=document.
 function history(items){
  const box=document.getElementById('tfWalletMovements');if(!box)return;
  if(!Array.isArray(items)){box.textContent='Movimientos no disponibles.';return}
- if(!items.length){box.textContent='Todavía no hay recargas confirmadas.';return}
- box.innerHTML=items.map(item=>'<div class="tf-wallet-movement"><div><b>'+esc(item.kind==='refund'?'Reembolso o ajuste':'Recarga PayPal')+'</b><small>'+esc(item.createdAt?new Date(item.createdAt).toLocaleDateString('es-GT'):'Confirmada')+'</small></div><strong>'+esc(item.kind==='refund'?'':'+' )+' US$ '+esc(item.amount)+'</strong></div>').join('');
+ if(!items.length){box.textContent='Todavía no hay movimientos confirmados.';return}
+ const names={topup:'Recarga PayPal',refund:'Reembolso PayPal',reversal:'Reversión PayPal',delivery_credit:'Crédito por publicidad no entregada'};
+ box.innerHTML=items.map(item=>{
+  const amount=Number(item.amount);
+  const sign=Number.isFinite(amount)?amount<0?'-':'+':'';
+  return '<div class="tf-wallet-movement"><div><b>'+esc(names[item.kind]||'Movimiento verificado')+'</b><small>'+esc(item.createdAt?new Date(item.createdAt).toLocaleDateString('es-GT'):'Confirmado')+'</small></div><strong>'+esc(sign)+' US$ '+esc(Number.isFinite(amount)?Math.abs(amount).toFixed(2):'—')+'</strong></div>';
+ }).join('');
 }
 async function refresh(){
  if(!eligible()||!document.getElementById('tfAdsPayPalWallet'))return;
