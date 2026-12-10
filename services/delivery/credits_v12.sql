@@ -114,7 +114,7 @@ END $function$;
 REVOKE ALL ON FUNCTION public.taskflow_ads_reconcile_delivery_credits() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.taskflow_ads_reconcile_delivery_credits() TO service_role;
 
--- Informe agregado SQL, sin límite de paginación ni acceso público.
+-- Consulta agregada exacta; sin límite de paginación ni acceso público.
 CREATE OR REPLACE FUNCTION public.taskflow_ads_delivery_credit_metrics(p_ids text[])
 RETURNS TABLE(campaign_id text,total_cents bigint,zero_days integer,goal_shortfall_cents bigint)
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,pg_temp
@@ -122,20 +122,7 @@ AS $report$
 BEGIN
  IF p_ids IS NULL OR cardinality(p_ids) NOT BETWEEN 1 AND 12 OR
   EXISTS(SELECT 1 FROM unnest(p_ids) AS t(id)
-    WHERE id !~ '^[A-Za-z0-9_-]{3,128}
--- Horas de gracia tras el final de la campaña o el día facturado.
-DO $job$
-BEGIN
- IF EXISTS (SELECT 1 FROM pg_extension WHERE extname='pg_cron') THEN
-  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname='taskflow-ads-delivery-credits') THEN
-   PERFORM cron.unschedule('taskflow-ads-delivery-credits');
-  END IF;
-  PERFORM cron.schedule('taskflow-ads-delivery-credits','30 8 * * *',
-   'SELECT public.taskflow_ads_reconcile_delivery_credits();');
- END IF;
-END $job$;
-COMMIT;
-) THEN
+    WHERE id !~ '^[A-Za-z0-9_-]{3,128}$') THEN
   RAISE EXCEPTION 'INVALID_CREDIT_REPORT';
  END IF;
  RETURN QUERY
