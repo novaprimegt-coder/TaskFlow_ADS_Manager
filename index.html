@@ -877,7 +877,9 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 #moduleContent #tfAdsObjectiveResults td{vertical-align:middle}
 @media(max-width:600px){#moduleContent .tf-ads-private-key{font-size:11px}#moduleContent #tfAdsObjectiveResults table{min-width:660px}}
 </style>
-<script defer src="./ads-manager-modules.js?v=20261118-catalogo-multi-placement-v12-3"></script>
+<link rel="stylesheet" href="./ads-dialogs-v12-4.css?v=2-compact">
+<script defer src="./ads-dialogs-v12-4.js?v=1"></script>
+<script defer src="./ads-manager-modules.js?v=20261118-catalogo-multi-placement-v12-3-dialogs"></script>
 <script defer src="./ads-overview-v8.js?v=3-fullscreen-charts-multi-placement-v12-3"></script>
 <style id="tfAdsCrystalizedHero2026">
 /* Fondo animado exclusivo del encabezado de inicio de sesión; no modifica el formulario. */
@@ -4633,7 +4635,8 @@ async function addCampaignAd(){
 async function removeCampaignAd(){
  if(adDrafts.length<=1){toast('La campaña debe conservar al menos un anuncio.');return}
  const a=currentAdDraft();if(!a)return;
- if(mediaEditorBusy()||!confirm('¿Quitar este anuncio de la campaña? El archivo remoto se conservará.'))return;
+ if(mediaEditorBusy()||!await window.TaskFlowADSDialogs.confirm('¿Quitar este anuncio de la campaña? El archivo remoto se conservará.',{title:'Eliminar anuncio',accept:'Eliminar anuncio',danger:true}))return;
+ if(mediaEditorBusy()||currentAdDraft()!==a||adDrafts.length<=1)return;
  const idx=adDrafts.findIndex(x=>x.id===a.id);
  mediaUnsaved=true;
  adDrafts.splice(idx,1);
@@ -4690,7 +4693,8 @@ async function handleCreativeFile(file){
  const ad=currentAdDraft(),uid=currentUser?.id,id=mediaEditorCampaignId(),placement=selectedPlacement();
  if(!ad||!uid)return;
  const input=$('creativeFile');
- if(ad.mediaMeta&&!confirm('¿Sustituir el creativo de este anuncio? El archivo anterior no se eliminará del almacenamiento.')){input.value='';return}
+ if(ad.mediaMeta&&!await window.TaskFlowADSDialogs.confirm('¿Sustituir el creativo de este anuncio? El archivo anterior no se eliminará del almacenamiento.',{title:'Sustituir archivo',accept:'Sustituir'})){input.value='';return}
+ if(mediaEditorBusy()||currentUser?.id!==uid||currentAdDraft()!==ad||selectedPlacement()!==placement){input.value='';return}
  mediaSelectionBusy=true;setMediaEditorLock(true);input.disabled=true;setMediaStatus('Validando archivo…');
  try{
   const meta=await inspectMedia(file,placement);
@@ -5144,7 +5148,8 @@ async function removeCampaign(c,uid){
 }
 async function deleteCampaign(id){
  const c=campaigns.find(x=>x.id===id),uid=currentUser?.id;
- if(!c||!uid||!confirm('¿Eliminar la campaña "'+c.name+'"? Los archivos remotos se conservarán.'))return;
+ if(!c||!uid||!await window.TaskFlowADSDialogs.confirm('¿Eliminar la campaña "'+c.name+'"? Los archivos remotos se conservarán.',{title:'Eliminar campaña',accept:'Eliminar campaña',danger:true}))return;
+ if(currentUser?.id!==uid||!campaigns.some(x=>x.id===id))return;
  try{
   await removeCampaign(c,uid);
   if(currentUser?.id===uid){renderAll();toast('Campaña eliminada.')}
@@ -5152,7 +5157,8 @@ async function deleteCampaign(id){
 }
 async function deleteSelectedCampaigns(){
  const items=campaigns.filter(c=>selectedCampaignIds.has(c.id)),uid=currentUser?.id;
- if(!uid||!items.length||!confirm('¿Eliminar '+items.length+' campaña(s)? Los archivos remotos se conservarán.'))return;
+ if(!uid||!items.length||!await window.TaskFlowADSDialogs.confirm('¿Eliminar '+items.length+' campaña(s)? Los archivos remotos se conservarán.',{title:'Eliminar campañas',accept:'Eliminar campañas',danger:true}))return;
+ if(currentUser?.id!==uid)return;
  const button=$('bulkDeleteBtn');
  button.disabled=true;
  let removed=0;

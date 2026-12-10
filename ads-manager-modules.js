@@ -800,7 +800,8 @@ function wire(root){
     else if(action==='budget-save')void changeBudget(btn,id);
   else if(action==='conversion-setup'||action==='conversion-rotate')void (async()=>{
     const api=current,rotate=action==='conversion-rotate',notice=root.querySelector('#tfAdsConversionStatus');
-    if(rotate&&!window.confirm('Rotar la clave invalida inmediatamente la anterior. ¿Confirmas?'))return;
+    if(rotate&&!await window.TaskFlowADSDialogs.confirm('Rotar la clave invalida inmediatamente la anterior. ¿Confirmas?',{title:'Rotar clave privada',accept:'Rotar clave',danger:true}))return;
+    if(current!==api||view!=='conversions'||!root.isConnected)return;
     btn.disabled=true;if(notice)notice.textContent='Verificando conexión y propiedad de campaña…';
     try{
      const result=await setupConversion(api,id,rotate);
