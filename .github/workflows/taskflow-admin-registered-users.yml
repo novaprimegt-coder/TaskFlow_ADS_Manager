@@ -4,15 +4,20 @@ on:
     paths:
       - 'services/admin-users/**'
       - 'taskflow-ads-admin-users-v1.js'
+      - 'taskflow-ads-central-users-v1.js'
+      - 'taskflow-ads-commercial-sync-v1.js'
       - 'index.html'
       - '.github/workflows/taskflow-admin-registered-users.yml'
   push:
     branches:
       - feat/taskflow-admin-registered-users-20261209
       - main
+      - feat/central-usuarios-two-categories-20261209
     paths:
       - 'services/admin-users/**'
       - 'taskflow-ads-admin-users-v1.js'
+      - 'taskflow-ads-central-users-v1.js'
+      - 'taskflow-ads-commercial-sync-v1.js'
       - 'index.html'
       - '.github/workflows/taskflow-admin-registered-users.yml'
 permissions:
@@ -60,3 +65,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f services/admin-users/registry_v1.sql
           psql -v ON_ERROR_STOP=1 -f services/admin-users/registry_v1.sql
           psql -v ON_ERROR_STOP=1 -f services/admin-users/tests/check-registry.sql
+          psql -v ON_ERROR_STOP=1 -c "CREATE TABLE public.taskflow_ads_advertiser_enrollment(owner_uid text PRIMARY KEY); INSERT INTO public.taskflow_ads_advertiser_enrollment(owner_uid) VALUES ('advertiser_historical_01');"
+          psql -v ON_ERROR_STOP=1 -f services/admin-users/ads_registry_v1.sql
+          psql -v ON_ERROR_STOP=1 -f services/admin-users/ads_registry_v1.sql
+          psql -v ON_ERROR_STOP=1 -f services/admin-users/tests/check-ads-registry.sql
