@@ -8,8 +8,12 @@ CREATE TABLE IF NOT EXISTS public.taskflow_admin_registered_users (
   display_name text CHECK(display_name IS NULL OR length(display_name) <= 120),
   email_verified boolean NOT NULL DEFAULT false,
   first_synced_at timestamptz NOT NULL DEFAULT now(),
-  last_seen_at timestamptz NOT NULL DEFAULT now()
+  last_seen_at timestamptz DEFAULT now()
 );
+-- Firebase historial: NULL significa que la cuenta fue importada de Authentication,
+-- pero todavía no se ha confirmado un inicio de sesión en TaskFlow.
+-- Al iniciar sesión, el upsert existente guardará last_seen_at=now().
+ALTER TABLE public.taskflow_admin_registered_users ALTER COLUMN last_seen_at DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS taskflow_admin_registered_users_seen_idx
  ON public.taskflow_admin_registered_users(last_seen_at DESC,uid);
 ALTER TABLE public.taskflow_admin_registered_users ENABLE ROW LEVEL SECURITY;
