@@ -524,6 +524,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:var(--meta-text)}
 #uploadZone #creativeFile:focus-visible{outline:none!important}
 </style>
 <script src="https://taskflow-ads-media.vercel.app/blob-client.js?v=ads-500mb-multipart-20261106" defer></script>
+<script src="./ads-drive-archive-v1212.js?v=1" defer></script>
 <style id="tfAdsNoOverflowMetric">
 #overviewView .metric{min-width:0;overflow:hidden;padding:14px 15px;border:1px solid #dfe5ed;border-radius:12px;box-shadow:0 3px 10px rgba(25,45,75,.035)}
 #overviewView .metric:before{width:3px;background:#1478eb}
@@ -4899,6 +4900,15 @@ async function uploadCreative(campaignId,ad,placement){
  // Para creativos verticales grandes, preferir subida reanudable Firebase.
  // Si falla el proveedor principal, probar el alternativo sin perder el archivo.
  const providers=isVertical&&ad._blob.size>5*1024*1024&&ad._blob.size<=90*1024*1024?['firebase','blob']:['blob','firebase'];
+ // Preserve the original in Drive before confirming a new creative.
+ if(typeof window.TaskFlowAdsDriveArchive!=='function')throw new Error('La conexión con Google Drive no está disponible. El archivo se conserva.');
+ const archiveCtrl=new AbortController(),archiveTimeout=setTimeout(()=>archiveCtrl.abort(),uploadLimitMs);
+ let archive;
+ try{
+  archive=await window.TaskFlowAdsDriveArchive({file:ad._blob,user,campaignId,adId:ad.id,placement:kind,signal:archiveCtrl.signal,progress:p=>{setMediaStatus('Guardando original en Drive: '+p+' % · '+creativeName);if(!$('campaignModal').hidden)msg('Guardando original: '+p+' %...')}});
+ }catch(error){setMediaStatus('Google Drive no confirmó el original. El archivo sigue seleccionado.','error');throw new Error('No se pudo confirmar el original en Google Drive. Vuelve a guardar sin seleccionar el archivo nuevamente.')}
+ finally{clearTimeout(archiveTimeout);archiveCtrl.abort()}
+ if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw new Error('La sesión cambió; el archivo original se conserva.');
  const errors=[];
  const attemptBlob=async()=>{
   if(typeof window.TaskFlowAdsFileUpload!=='function')throw new Error('Servicio de carga Blob no disponible.');
@@ -4961,6 +4971,7 @@ async function uploadCreative(campaignId,ad,placement){
  if(currentUser?.id!==user.uid||fbAuth?.currentUser?.uid!==user.uid)throw new Error('La sesión cambió; el archivo original se conserva.');
  ad.src=uploaded.src;
  ad.storagePath=uploaded.storagePath;
+ ad.mediaMeta={...ad.mediaMeta,driveArchiveId:archive.archiveId};
  ad.pendingMediaLocal=false;
  ad._blob=null;
  if(currentAdDraftId===ad.id){pendingMedia=null;existingMediaMeta=ad.mediaMeta||null;}
