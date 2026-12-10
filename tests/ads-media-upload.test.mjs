@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext, Script } from "node:vm";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const rules = readFileSync(new URL("../storage.ads.rules.example", import.meta.url), "utf8");
 test("todos los espacios tienen un proveedor alternativo", () => {
@@ -33,9 +34,9 @@ test("un cambio de formato no borra archivos y se solicita permiso para sustitui
 });
 test("persistencia y recuperación: copia local, ID estable, borrador remoto sin publicación",()=>{
  assert.match(html,/function mediaEditorCampaignId\(\)/);
- assert.match(html,/await storeDraftMedia\(id,\[\{id:ad\.id,_blob:file\}\]\)/);
+ assert.match(html,/storeDraftMedia\(id,\[\{id:ad\.id,_blob:file\}\]\)/);
  assert.match(html,/await uploadCreative\(id,a,c\.placement\)/);
- assert.match(html,/if\(remoteSaved&&!pending\)void clearDraftMedia\(id\)/);
+ assert.doesNotMatch(html,/if\(remoteSaved&&!pending\)void clearDraftMedia\(id\)/);
  assert.match(html,/!a\.pendingMediaLocal&&creativeFitsPlacement/);
  assert.match(html,/if\(a\.src&&a\.mediaMeta&&!a\.pendingMediaLocal\)continue/);
  assert.match(html,/function requestCloseMediaEditor/);
@@ -47,4 +48,35 @@ test("se verifica tamaño y metadatos remotos antes de confirmar",()=>{
  assert.match(html,/await probeCreativeMedia\(candidate\.src/);
  assert.match(html,/uploaded=candidate;break/);
  assert.match(html,/tfLoadRetries/);
+});
+
+test("JavaScript inline conserva sintaxis válida",()=>{
+ for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)){
+  if(/\bsrc\s*=|type\s*=\s*["'](?:module|application\/json|application\/ld\+json)["']/i.test(m[1])||!m[2].trim())continue;
+  new Script(m[2]);
+ }
+});
+function functionSource(start,next){
+ const a=html.indexOf(start),b=html.indexOf(next,a);
+ assert.ok(a>=0&&b>a);
+ return html.slice(a,b);
+}
+test("selección inválida o cancelada conserva creativo; selección válida conserva copia",async()=>{
+ const old={id:"ad_1",mediaMeta:{name:"old.gif"},src:"https://example.test/old.gif",_blob:null};
+ const file={name:"new.gif",type:"image/gif",size:1024},input={value:"selected",disabled:false};
+ let permission=false,valid=false,backups=0,preview=0;
+ const ctx={mediaSelectionBusy:false,mediaSaveBusy:false,mediaUnsaved:false,pendingMedia:null,existingMediaMeta:old.mediaMeta,currentUser:{id:"u1"},currentAdDraft:()=>old,mediaEditorCampaignId:()=>"c1",selectedPlacement:()=>"banner",mediaEditorBusy:()=>false,$:()=>input,confirm:()=>permission,setMediaEditorLock(){},setMediaStatus(){},inspectMedia:async()=>{if(!valid)throw Error("invalid");return {name:"new.gif",kind:"image"}},storeDraftMedia:async()=>{backups++;return true},withDeadline:p=>p,showPreviewBlob:()=>preview++,updateSoundVisibility(){},renderAdDraftList(){},review(){},now:()=>"today",console:{warn(){}}};
+ runInNewContext(functionSource("async function handleCreativeFile(file){","function showPreviewBlob"),ctx);
+ await ctx.handleCreativeFile(file);assert.equal(old.mediaMeta.name,"old.gif");assert.equal(backups,0);
+ permission=true;await ctx.handleCreativeFile(file);assert.equal(old.mediaMeta.name,"old.gif");assert.equal(old.src,"https://example.test/old.gif");assert.equal(preview,0);
+ valid=true;await ctx.handleCreativeFile(file);assert.equal(old.mediaMeta.name,"new.gif");assert.equal(old._blob,file);assert.equal(old.pendingMediaLocal,true);assert.equal(backups,1);assert.equal(preview,1);assert.equal(ctx.mediaUnsaved,true);
+});
+test("archivo pendiente no puede publicarse utilizando el enlace anterior",()=>{
+ const spec={accept:"image/gif,video/mp4",width:1080,height:1920,hdWidth:2160,hdHeight:3840};
+ const context={placementSpecs:{entry:spec},creativeSizeAllowed:(w,h,s)=>w===s.width&&h===s.height,normalizeCampaign:c=>c,validateGoalDestination:()=>null};
+ runInNewContext(functionSource("function creativeFitsPlacement(","async function handleCreativeFile")+functionSource("function campaignReady(c){","const campaignBusy"),context);
+ const ad={mediaMeta:{kind:"image",mime:"image/gif",width:1080,height:1920},src:"https://example.test/old.gif",destination:"https://example.test"};
+ assert.equal(context.campaignReady({placement:"entry",ads:[ad]}),true);
+ assert.equal(context.campaignReady({placement:"entry",ads:[{...ad,pendingMediaLocal:true}]}),false);
+ assert.equal(context.campaignReady({placement:"entry",ads:[{...ad,mediaMeta:{...ad.mediaMeta,width:1200}}]}),false);
 });

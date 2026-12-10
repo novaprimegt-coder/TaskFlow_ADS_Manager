@@ -4585,7 +4585,7 @@ async function loadAdDraftEditor(id){
  if(currentAdDraftId&&currentAdDraftId!==id)commitCurrentAd();const a=adDrafts.find(x=>x.id===id);if(!a)return;
  currentAdDraftId=id;$('adName').value=a.name||'';$('destination').value=a.destination||'';updateObjectiveExperience();$('sound').value=String(!!a.sound);pendingMedia=a._blob?{blob:a._blob,meta:a.mediaMeta}:null;existingMediaMeta=a.mediaMeta||null;updateCreativeRules(false);
  if(a._blob){showPreviewBlob(a._blob,a.mediaMeta);setMediaStatus('Archivo listo · '+(a.mediaMeta?.name||'Creativo'),'ok')}
- else if(a.src&&a.mediaMeta){showPreviewUrl(a.src,a.mediaMeta);setMediaStatus('Creativo sincronizado · '+(a.mediaMeta?.name||'Archivo'),'ok')}
+ else if(a.src&&a.mediaMeta&&!a.pendingMediaLocal){showPreviewUrl(a.src,a.mediaMeta);setMediaStatus('Creativo sincronizado · '+(a.mediaMeta?.name||'Archivo'),'ok')}
  else{clearPreview();setMediaStatus(a.pendingMediaLocal?'El archivo se guardó en otro navegador o ya no está disponible. Selecciónalo de nuevo para publicar.':'No se ha seleccionado un archivo.',a.pendingMediaLocal?'error':'')}
  updateSoundVisibility();renderAdDraftList();review()
 }
@@ -4658,12 +4658,13 @@ async function handleCreativeFile(file){
  try{
   const meta=await inspectMedia(file,placement);
   if(currentUser?.id!==uid||currentAdDraft()!==ad||selectedPlacement()!==placement)return;
-  let backedUp=false;
-  try{await storeDraftMedia(id,[{id:ad.id,_blob:file}]);backedUp=true}catch(e){console.warn('Copia local no disponible:',e?.message)}
-  if(currentUser?.id!==uid||currentAdDraft()!==ad)return;
   ad.mediaMeta=meta;ad._blob=file;ad.pendingMediaLocal=true;ad.updatedAt=now();mediaUnsaved=true;
   pendingMedia={blob:file,meta};existingMediaMeta=null;
   showPreviewBlob(file,meta);updateSoundVisibility();renderAdDraftList();review();
+  setMediaStatus('Archivo válido · conservando copia local…');
+  let backedUp=false;
+  try{await withDeadline(storeDraftMedia(id,[{id:ad.id,_blob:file}]),30000,'Copia local pendiente.');backedUp=true}catch(e){console.warn('Copia local no disponible:',e?.message)}
+  if(currentUser?.id!==uid||currentAdDraft()!==ad)return;
   setMediaStatus(backedUp?'Archivo listo · copia local conservada · guarda para sincronizar '+meta.name:'Archivo listo en memoria · guarda ahora; no cierres esta ventana hasta confirmar la carga.',backedUp?'ok':'');
  }catch(err){setMediaStatus((err.message||'Archivo inválido.')+' El creativo anterior se conserva.','error')}
  finally{mediaSelectionBusy=false;setMediaEditorLock(false);input.disabled=false;input.value='';renderAdDraftList()}
@@ -4758,7 +4759,7 @@ async function uploadCreative(campaignId,ad,placement){
  validMediaCoordinates(campaignId,ad);
  const spec=placementSpecs[kind];
  if(!spec||!spec.accept.split(',').includes(ad._blob.type)||!creativeSizeAllowed(ad.mediaMeta?.width,ad.mediaMeta?.height,spec))throw new Error('El formato o las medidas del archivo no coinciden con este espacio publicitario.');
- const creativeName=ad.mediaMeta?.name||'Creativo';
+ const creativeName=ad.mediaMeta?.name||'Creativo',ownerUid=user.uid;
  // Adaptar duración máxima a enlaces lentos, manteniendo control de inactividad.
  const uploadLimitMs=Math.min(MEDIA_UPLOAD_LIMIT_MS,Math.max(5*60*1000,Math.ceil(ad._blob.size/(64*1024))*1000));
  const prefix='ads/media/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/';
@@ -4782,7 +4783,7 @@ async function uploadCreative(campaignId,ad,placement){
   resetWatchdog();
   try{
    const response=await withDeadline(window.TaskFlowAdsFileUpload({
-    endpoint:SECURE_MEDIA_URL,file:ad._blob,idToken:token,uid:currentUser.id,
+    endpoint:SECURE_MEDIA_URL,file:ad._blob,idToken:token,uid:ownerUid,
     campaignId,adId:ad.id,placement:kind,signal:ctrl.signal,
     progress:pct=>{
      const p=Math.max(0,Math.min(100,Math.round(Number(pct)||0)));
@@ -4804,7 +4805,8 @@ async function uploadCreative(campaignId,ad,placement){
  let uploaded=null;
  for(let i=0;i<providers.length;i++){
   const provider=providers[i];
-  const label=provider==='firebase'?'carga reanudable':'carga segura';
+   if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw new Error('La sesión cambió; el archivo original se conserva.');
+   const label=provider==='firebase'?'carga reanudable':'carga segura';
   setMediaStatus((i?'Reintentando con método alternativo: ':'Iniciando ')+label+' · '+creativeName);
   if(!$('campaignModal').hidden)msg((i?'Probando el almacenamiento alternativo':'Preparando el archivo')+' · '+creativeName);
   try{
@@ -4834,24 +4836,6 @@ async function uploadCreative(campaignId,ad,placement){
  if(currentAdDraftId===ad.id){pendingMedia=null;existingMediaMeta=ad.mediaMeta||null;}
  setMediaStatus('Archivo cargado correctamente · '+creativeName,'ok');
  return ad.src;
-}
-async function deleteCreative(campaignId,ad){
- try{
-  const path=String(ad?.storagePath||'');if(!path||!currentUser)return;
-  if(path.startsWith('blob:ads/media/')){
-   const owned='blob:ads/media/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/';
-   if(!path.startsWith(owned)||!/^https:\/\//i.test(ad.src||''))return;
-   const user=fbAuth?.currentUser;
-   if(!user||user.uid!==currentUser.id)return;
-   const token=await withDeadline(user.getIdToken(),8000,'Sesión no disponible.');
-   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
-   try{await fetch(SECURE_MEDIA_URL,{method:'DELETE',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({url:ad.src}),signal:controller.signal,cache:'no-store'});}finally{clearTimeout(timer)}
-  }else if(path.startsWith('ads/media/')){
-   if(path.startsWith('ads/media/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/'))await mediaProxyRequest('delete',campaignId,ad);
-  }else if(path.startsWith('ads/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/')&&fbStorage){
-   await fbStorage.ref(path).delete();
-  }
- }catch(error){console.warn('No fue posible limpiar el archivo anterior.');}
 }
 function mediaKey(campaignId,adId){return currentUser.id+'|'+campaignId+(adId?'|'+adId:'')}
 function setStep(n){
@@ -4963,7 +4947,7 @@ async function saveCampaign(){
  $('nextBtn').disabled=true;$('draftBtn').disabled=true;
  try{
   const cleanAds=[];
-   try{await storeDraftMedia(id,adDrafts)}catch(e){console.warn('Copia local no disponible:',e?.message)}
+   try{await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.')}catch(e){console.warn('Copia local no disponible:',e?.message)}
    for(let i=0;i<adDrafts.length;i++){
    const a=adDrafts[i];
    msg('Preparando archivo '+(i+1)+' de '+adDrafts.length+'...');
@@ -4982,7 +4966,7 @@ async function saveCampaign(){
   saveCampaigns();renderAll();msg('');closeModal();showView('campaigns');editingId=null;
   if(isAdsAdmin)void autoApproveQueuedCampaigns(true);
   // No borrar creativos remotos al editar: pueden estar referenciados por copias.
-   withDeadline(clearDraftMedia(id),5000,'Limpieza aplazada.').catch(()=>{});
+   // La copia local se conserva; no se elimina automáticamente.
 toast(c.status==='draft'?'Borrador guardado. Activa la campaña cuando esté completa.':c.approvalStatus==='approved'?'Cambios guardados y campaña sincronizada.':'Campaña guardada. Validación automática pendiente.');
  }catch(e){
   console.warn('No se completó el guardado:',e?.code||e?.message);
@@ -5018,7 +5002,7 @@ async function saveDraft(){
  try{
   // Mantener copia local hasta que el documento remoto confirme el guardado.
    let localMediaOk=true;
-   try{await storeDraftMedia(id,adDrafts)}catch(e){localMediaOk=false;console.warn('Copia local no disponible:',e?.message)}
+   try{await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.')}catch(e){localMediaOk=false;console.warn('Copia local no disponible:',e?.message)}
    for(let i=0;i<adDrafts.length;i++){
     const a=adDrafts[i];
     if(!a._blob||!creativeFitsPlacement(a.mediaMeta,c.placement))continue;
@@ -5039,7 +5023,7 @@ let remoteSaved=false;
   if(remoteSaved)await syncPublicCampaign(c);
   renderAll();closeModal();showView('campaigns');editingId=null;
   const pending=ads.some(a=>a.pendingMediaLocal);
-   if(remoteSaved&&!pending)void clearDraftMedia(id);
+   // La copia local se conserva incluso después de confirmar la sincronización.
    toast(remoteSaved&&!pending?'Borrador y archivos guardados en tu cuenta.':pending?'Borrador guardado; hay archivos pendientes en este dispositivo.':'Borrador guardado en este dispositivo; pendiente de sincronizar.');
  }catch(e){console.error(e);msg('No se pudo guardar el borrador: '+(e?.message||'Inténtalo de nuevo.'),'error')}
  finally{mediaSaveBusy=false;setMediaEditorLock(false);btn.disabled=false;next.disabled=false}
@@ -5069,7 +5053,7 @@ async function prepareCreativeForActivation(c){
  if(updated){
   await syncCampaignDoc(changed);
   Object.assign(c,changed);saveCampaigns();
-  withDeadline(clearDraftMedia(c.id),5000,'Limpieza aplazada.').catch(()=>{});
+  // La copia local se conserva después de activar la campaña.
  }
  return true;
 }
