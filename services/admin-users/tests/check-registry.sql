@@ -14,6 +14,23 @@ BEGIN
     THEN RAISE EXCEPTION 'Failed to update email'; END IF;
   IF (SELECT email_verified FROM public.taskflow_admin_registered_users WHERE uid='firebase_qa_123') IS DISTINCT FROM true
     THEN RAISE EXCEPTION 'Failed verified status'; END IF;
+  -- Backfill no debe inventar sesiones. Una autenticación posterior completa el registro.
+  INSERT INTO public.taskflow_admin_registered_users(uid,last_seen_at)
+  VALUES ('firebase_historical_qa_456',NULL);
+  IF (SELECT last_seen_at FROM public.taskflow_admin_registered_users
+      WHERE uid='firebase_historical_qa_456') IS NOT NULL
+    THEN RAISE EXCEPTION 'Backfilled account got an invented last seen timestamp'; END IF;
+  PERFORM public.taskflow_admin_registered_user_sync(
+   'firebase_historical_qa_456','signed-in@example.test','Cuenta recuperada',true);
+  IF (SELECT last_seen_at FROM public.taskflow_admin_registered_users
+      WHERE uid='firebase_historical_qa_456') IS NULL
+    THEN RAISE EXCEPTION 'Real login failed to update the imported account'; END IF;
+  IF (SELECT email FROM public.taskflow_admin_registered_users
+      WHERE uid='firebase_historical_qa_456') <> 'signed-in@example.test'
+    THEN RAISE EXCEPTION 'Real login failed to enrich the imported account'; END IF;
+  IF (SELECT count(*) FROM public.taskflow_admin_registered_users
+      WHERE uid='firebase_historical_qa_456') <> 1
+    THEN RAISE EXCEPTION 'Historical login created duplicate'; END IF;
   IF has_table_privilege('anon','public.taskflow_admin_registered_users','SELECT') OR
      has_table_privilege('authenticated','public.taskflow_admin_registered_users','SELECT')
     THEN RAISE EXCEPTION 'Non-admin service privileges exposed'; END IF;
