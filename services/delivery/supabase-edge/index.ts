@@ -746,6 +746,19 @@ async function readCreativeCodes(req,db){
  return {campaignId:id,ads:data||[]};
 }
 
+// Only a global, non-identifying availability signal; never expose profile counts or rows.
+async function interestInventoryState(db){
+ try{
+  const now=Date.now(),profiles="taskflow_ads_user_profiles";
+  const {count,error}=await db.from("taskflow_ads_interest_scores")
+   .select("topic,taskflow_ads_user_profiles!inner(uid)",{count:"exact",head:true})
+   .in("topic",INTERESTS).gte("updated_at",new Date(now-90*86400000).toISOString())
+   .eq(profiles+".profiling_consent",true).gte(profiles+".declared_age",18)
+   .gte(profiles+".age_declared_at",new Date(now-365*86400000).toISOString());
+  if(error||!Number.isSafeInteger(count)||count<0)return "unknown";
+  return count===0?"empty":"possible";
+ }catch(_){return "unknown"}
+}
 async function accountAdvertiserStatus(req,db){
  const user=await identity(req);
  const {data:campaigns,error}=await db.from("taskflow_ads_delivery_campaigns")
@@ -763,7 +776,7 @@ async function accountAdvertiserStatus(req,db){
  const {data:grant,error:grantError}=await db.from("taskflow_ads_trial_grants")
   .select("campaign_id,created_at,expires_at").eq("owner_uid",user.uid).maybeSingle();
  if(grantError)throw Error("SELECT_FAILED");
- return {campaigns:campaigns||[],adCodes:codes,trial:grant||null};
+ return {campaigns:campaigns||[],adCodes:codes,trial:grant||null,interestInventory:await interestInventoryState(db)};
 }
 
 
