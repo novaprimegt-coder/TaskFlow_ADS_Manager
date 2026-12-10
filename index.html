@@ -877,8 +877,8 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 #moduleContent #tfAdsObjectiveResults td{vertical-align:middle}
 @media(max-width:600px){#moduleContent .tf-ads-private-key{font-size:11px}#moduleContent #tfAdsObjectiveResults table{min-width:660px}}
 </style>
-<script defer src="./ads-manager-modules.js?v=20261118-catalogo"></script>
-<script defer src="./ads-overview-v8.js?v=3-fullscreen-charts"></script>
+<script defer src="./ads-manager-modules.js?v=20261118-catalogo-multi-placement-v12-3"></script>
+<script defer src="./ads-overview-v8.js?v=3-fullscreen-charts-multi-placement-v12-3"></script>
 <style id="tfAdsCrystalizedHero2026">
 /* Fondo animado exclusivo del encabezado de inicio de sesión; no modifica el formulario. */
 #authView .auth-hero{
@@ -2553,7 +2553,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <div class="formgrid"><div class="field"><label>Tipo de presupuesto</label><select id="budgetType"><option value="daily">Diario</option><option value="total">Total</option></select></div><div class="field"><label>Presupuesto (GTQ)</label><input id="budgetAmount" min="1" step="0.01" type="number" value="10"/><small class="tf-goal-hint">Presupuesto editable desde Q1; el valor inicial de Q10 es solo una sugerencia, no una tarifa fija por impresión. El saldo se factura con las reglas existentes y se auditan las impresiones confirmadas.</small></div><div class="field"><label>Fecha de inicio</label><input id="startDate" type="date"/></div><div class="field"><label>Fecha de finalización</label><input id="endDate" type="date"/></div></div>
 <div class="field tf-impression-request"><label for="requestedImpressions">Impresiones confirmadas que deseas solicitar</label><input id="requestedImpressions" type="number" min="0" max="10000000" step="1" value="0" inputmode="numeric"/><small class="tf-goal-hint">Opcional. La solicitud no es una cantidad contratada hasta contar con autorización privada y capacidad histórica comprobada. Solo se cuentan impresiones confirmadas. Para campañas con varios formatos, el cupo contractual se mantiene pendiente hasta contar con capacidad verificable por formato. Las metas autorizadas incumplidas se compensan proporcionalmente al saldo publicitario, no mediante un reembolso automático a PayPal.</small></div>
 <div class="tf-ads-delivery-controls" aria-label="Estrategia de entrega"><div class="section-title"><span class="eyebrow">Entrega de anuncios</span><h3>Estrategia y frecuencia</h3></div><div class="formgrid"><div class="field"><label for="deliveryStrategy">Estrategia de entrega</label><select id="deliveryStrategy"><option value="balanced">Equilibrada (recomendada)</option><option value="reach">Maximizar oportunidades</option><option value="steady">Reducir repeticiones</option></select><small class="tf-goal-hint">La estrategia ajusta cómo se distribuyen oportunidades disponibles. No representa una puja ni garantiza conversiones.</small></div><div class="field"><label for="frequencyCap">Frecuencia máxima por campaña y sesión</label><select id="frequencyCap"><option value="1">1 selección por día</option><option value="2">2 selecciones por día</option><option value="3" selected>3 selecciones por día</option></select><small class="tf-goal-hint">Se aplica por sesión identificada y día. Una selección no equivale necesariamente a una impresión.</small></div></div></div>
-<div class="field tf-ads-ab-test-field"><label for="abTest"><input id="abTest" type="checkbox"> Prueba A/B de creativos</label><small class="tf-goal-hint">Distribuye las sesiones entre variantes para comparar impresiones, clics y CTR. Requiere dos o más anuncios; no garantiza conversiones.</small></div>
+<div class="field tf-ads-ab-test-field"><label for="abTest"><input id="abTest" type="checkbox"> Prueba A/B de creativos</label><small class="tf-goal-hint">Distribuye las sesiones entre variantes para comparar impresiones, clics y CTR. Requiere dos o más anuncios del mismo formato; no garantiza conversiones.</small></div>
 <div class="budget-distribution-block">
 <div class="field"><label>Distribución prevista entre anuncios</label>
 <div class="budget-mode-grid" id="budgetModeGrid">
@@ -4254,7 +4254,7 @@ async function renderGoalAuthorization(btn,ownerUid,id){
   AUTHORIZED:'Meta de impresiones autorizada para entrega controlada. El cumplimiento se medirá por confirmaciones reales.',
   ALREADY_AUTHORIZED:'Esta campaña ya tiene una meta autorizada.',
   HISTORY_INSUFFICIENT:'Sin historial verificable de siete días. No se puede autorizar una cantidad.',
-  CAPACITY_UNPROVEN:'La capacidad disponible no respalda la cantidad solicitada. No se autoriza.',
+  CAPACITY_UNPROVEN:'La capacidad disponible no respalda la cantidad solicitada. Para campañas con varios formatos todavía no se autorizan cupos contractuales; sí pueden publicarse con el presupuesto habitual.',
   NARROW_AUDIENCE_UNPROVEN:'No hay suficientes datos específicos para avalar la audiencia regional o municipal.',
   AUDIENCE_NOT_PROVEN:'No hay inventario histórico comprobado para garantizar impresiones con estos filtros de edad, zona específica, radio o intereses. Puedes publicar la campaña segmentada sin una meta contractual.',
   DATES_REQUIRED:'La meta requiere fechas de inicio y finalización válidas.',
@@ -4955,7 +4955,7 @@ function validateStep(){
  if(step===4){
    commitCurrentAd();
    if(!adDrafts.length||adDrafts.length>12){msg('La campaña debe tener entre 1 y 12 anuncios.','error');return false}
-    if($('abTest').checked&&adDrafts.length<2){msg('La prueba A/B necesita al menos dos anuncios.','error');return false}
+    if($('abTest').checked&&!adDrafts.some((a,i)=>adDrafts.some((b,j)=>i!==j&&a.placement===b.placement))){msg('La prueba A/B necesita al menos dos anuncios del mismo formato.','error');return false}
    for(let i=0;i<adDrafts.length;i++){
      const a=adDrafts[i],dest=clean(a.destination);
      if(!clean(a.name)){msg('El anuncio '+(i+1)+' necesita un nombre.','error');return false}

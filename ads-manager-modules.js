@@ -339,14 +339,15 @@ async function applyAudiencePreset(button,id){
 }
 
 function adPlacement(c,a){return a?.placement||c.placement}
-function campaignPlacements(c){return [...new Set((c.ads||[]).map(a=>adPlacement(c,a)))].join(' · ')||c.placement||'—'}
+function campaignPlacements(c){const labels={banner:'Banner',entry:'Inicio / ingreso',interaction:'Bonificado / interacción'};return [...new Set((c.ads||[]).map(a=>adPlacement(c,a)))].map(p=>labels[p]||'—').join(' · ')||labels[c.placement]||'—'}
+function hasComparableCreatives(c){const ads=c.ads||[];return ads.some((a,i)=>ads.some((b,j)=>i!==j&&adPlacement(c,a)===adPlacement(c,b)))}
 function creativeData(api){const arr=[];api.campaigns.forEach(c=>(c.ads||[]).forEach(a=>arr.push({campaign:c,ad:a,media:a.mediaMeta||{}})));return arr}
 function creativeRows(api,filter){
  const entries=creativeData(api).filter(x=>([x.ad.name,x.campaign.name,adPlacement(x.campaign,x.ad),x.media.kind,api.adVerifiedCode?.(x.campaign.id,x.ad.id)||''].join(' ')).toLowerCase().includes(filter.toLowerCase()));
  return entries.map(({campaign:c,ad:a,media:m})=>{
   const src=safe(a.src),image=src&&m.kind!=='video',video=src&&m.kind==='video',spec=specs[adPlacement(c,a)]||'Formato sin definir';
   const code=String(api.adVerifiedCode?.(c.id,a.id)||''),verified=/^[0-9]{6}$/.test(code);
-  const valid=!!src&&((adPlacement(c,a)==='banner'&&([1200,2400].includes(Number(m.width))&&Number(m.height)===Number(m.width)*.15))||(adPlacement(c,a)!=='banner'&&([1080,2160].includes(Number(m.width))&&Number(m.height)===Number(m.width)*16/9)))&&(m.kind!=='video'||(Number(m.duration)>=9.95&&Number(m.duration)<=180.05));
+  const valid=!!src&&!a.pendingMediaLocal&&!(adPlacement(c,a)==='banner'&&m.kind==='video')&&((adPlacement(c,a)==='banner'&&([1200,2400].includes(Number(m.width))&&Number(m.height)===Number(m.width)*.15))||(adPlacement(c,a)!=='banner'&&([1080,2160].includes(Number(m.width))&&Number(m.height)===Number(m.width)*16/9)))&&(m.kind!=='video'||(Number(m.duration)>=9.95&&Number(m.duration)<=180.05));
   return '<article class="tf-tool-creative"><div class="tf-tool-media">'+(image?'<img loading="lazy" decoding="async" alt="Creativo de '+esc(c.name)+'" src="'+esc(src)+'">':video?'<span class="tf-tool-play">VIDEO</span>':'<span>Sin archivo</span>')+'</div><div class="tf-tool-creative-data"><b>'+esc(a.name||'Anuncio')+'</b>'+(verified?'<small class="tf-ads-id-code">Código ADS · '+esc(code)+'</small>':'')+'<span>'+esc(c.name)+'</span><small>'+esc((m.width||'—')+' × '+(m.height||'—'))+' · '+esc(spec)+'</small><small>'+esc(adPlacement(c,a)==='banner'?'Banner':adPlacement(c,a)==='entry'?'Ingreso':'Interacción')+' · '+esc(objective[c.objective]||'')+'</small><strong class="'+(valid?'tf-tool-success':'tf-tool-warning')+'">'+(valid?'Archivo conforme a formato':'Archivo pendiente o no conforme')+'</strong><div class="tf-tool-buttons"><button type="button" data-tf-action="creative-preview" data-id="'+esc(c.id)+'" data-ad="'+esc(a.id)+'" '+(!src?'disabled':'')+'>Vista previa</button><button type="button" data-tf-action="creative-edit" data-id="'+esc(c.id)+'" data-ad="'+esc(a.id)+'">Editar creativo</button></div></div></article>'
  }).join('')||'<p class="tf-tool-empty">No hay anuncios que coincidan.</p>';
 }
@@ -612,7 +613,7 @@ function budgetRows(api){
    '<label>Finalización<input aria-label="Finalización para '+name+'" data-tf-budget-end="'+id+'" type="date" value="'+esc(c.end||'')+'"></label>'+
    '<label>Estrategia<select aria-label="Estrategia de entrega para '+name+'" data-tf-budget-strategy="'+id+'"><option value="balanced"'+(!['reach','steady'].includes(c.deliveryStrategy)?' selected':'')+'>Equilibrada</option><option value="reach"'+(c.deliveryStrategy==='reach'?' selected':'')+'>Maximizar oportunidades</option><option value="steady"'+(c.deliveryStrategy==='steady'?' selected':'')+'>Reducir repeticiones</option></select></label>'+
    '<label>Frecuencia<select aria-label="Máximo de selecciones por sesión para '+name+'" data-tf-budget-frequency="'+id+'">'+[1,2,3].map(n=>'<option value="'+n+'"'+(n===([1,2,3].includes(Number(c.frequencyCap))?Number(c.frequencyCap):3)?' selected':'')+'>'+n+' por sesión y día</option>').join('')+'</select></label>'+
-   '<label class="tf-budget-ab-toggle">Prueba A/B<input aria-label="Prueba A/B para '+name+'" data-tf-budget-abtest="'+id+'" type="checkbox"'+(c.abTest===true?' checked':'')+((c.ads||[]).length<2?' disabled':'')+'></label>'+
+   '<label class="tf-budget-ab-toggle">Prueba A/B<input aria-label="Prueba A/B para '+name+'" data-tf-budget-abtest="'+id+'" type="checkbox"'+(c.abTest===true?' checked':'')+(!hasComparableCreatives(c)?' disabled':'')+'></label>'+
    '<button data-tf-action="budget-save" data-id="'+id+'" type="button">Guardar presupuesto</button></div>'+
     '<div class="tf-impression-request-row"><label>Meta de impresiones solicitada<input type="number" min="0" max="10000000" step="1" inputmode="numeric" aria-label="Impresiones solicitadas para '+name+'" data-tf-impression-request="'+id+'" value="'+esc(Number(c.requestedImpressions)||0)+'"></label><button type="button" data-tf-action="impression-request" data-id="'+id+'">Solicitar evaluación</button><small>No es una garantía: se valida el inventario histórico antes de autorizar un cupo.</small></div></article>';
  }).join('')||'<p class="tf-tool-empty">No hay campañas con presupuesto.</p>';
@@ -695,7 +696,7 @@ async function changeBudget(button,id){
  if(kind==='total'&&!end){api.toast('El presupuesto total necesita una fecha de finalización.');return}
  if(end&&!budgetDayCount(start,end)){api.toast('La fecha final debe ser válida y no anterior a la fecha de inicio.');return}
   if(!['balanced','reach','steady'].includes(deliveryStrategy)||![1,2,3].includes(frequencyCap)){api.toast('Revisa la estrategia y frecuencia de entrega.');return}
- if(abTest&&(c.ads||[]).length<2){api.toast('La prueba A/B necesita al menos dos creativos.');return}
+ if(abTest&&!hasComparableCreatives(c)){api.toast('La prueba A/B necesita dos creativos del mismo formato.');return}
  const equalAmount=Math.round(amount*100)===Math.round((Number(c.budget)||0)*100);
  if(equalAmount&&kind===(c.budgetType==='total'?'total':'daily')&&start===String(c.start||'')&&end===String(c.end||'')&&deliveryStrategy===(c.deliveryStrategy||'balanced')&&frequencyCap===([1,2,3].includes(Number(c.frequencyCap))?Number(c.frequencyCap):3)&&abTest===(c.abTest===true)){api.toast('El presupuesto y su período ya tienen esos valores.');return}
  button.disabled=true;button.textContent='Guardando…';

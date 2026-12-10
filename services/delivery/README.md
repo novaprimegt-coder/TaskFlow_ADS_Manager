@@ -36,3 +36,7 @@ No se pueden prometer futuras impresiones sin suficiente demanda y usuarios eleg
 5. No modificar datos reales ni lanzar sin la orden expresa del usuario.
 
 Los cambios de esta versión no afectan PayPal, cuentas administrativas, campañas publicadas existentes ni los módulos de TaskFlow fuera del flujo publicitario.
+
+### V12.3 — campañas con varios formatos
+
+Una campaña mantiene su ID, presupuesto, facturación diaria, segmentación, fechas y frecuencia. Cada creativo declara su propio `placement`: `banner`, `entry` o `interaction`. Los creativos antiguos heredan el formato de campaña. `multi_placement_v12_3.sql` añade la correspondencia privada, conserva la selección histórica, verifica formato/creativo y devuelve métricas de eventos por formato real. No se autorizan metas contractuales nuevas en campañas mixtas mientras no exista cálculo de inventario verificable por formato. Despliegue coordinado: migración, Edge, puente TaskFlow compatible, y por último administrador ADS. No se crean campañas secundarias ni se multiplica el presupuesto.

@@ -24,13 +24,14 @@ const verified=c=>data?.campaigns?.[c.id]||null;
 const metric=(c,key)=>{const m=verified(c);return m&&Number.isFinite(Number(m[key]))?Number(m[key]):null};
 const currency=(c)=>money(c.budget)+' '+(c.budgetType==='daily'?'/ día':'en total');
 function medium(a){const kind=String(a?.mediaMeta?.kind||''),mime=String(a?.mediaMeta?.mime||'');return kind==='video'||mime.startsWith('video/')?'Video':mime==='image/gif'?'GIF':a?.mediaMeta?'Imagen':'Sin archivo'}
+function campaignTypes(c){return [...new Set((c.ads||[]).map(a=>a.placement||c.placement))].map(p=>labels[p]||'Otro tipo').join(' · ')||labels[c.placement]||'Sin tipo'}
 function formats(c){
  const items=Array.isArray(c.ads)?c.ads:[];
  return items.map(a=>{
   const w=Number(a?.mediaMeta?.width),h=Number(a?.mediaMeta?.height);
   const measured=Number.isInteger(w)&&w>0&&Number.isInteger(h)&&h>0;
-  const spec=measured?w+' × '+h+' px':'Medidas admitidas: '+(formatsAllowed[c.placement]||'No definidas');
-  return '<li><span>'+esc(a?.name||'Anuncio')+'</span><span>'+esc(labels[c.placement]||'Sin ubicación')+' · '+esc(medium(a))+' · '+esc(spec)+'</span></li>';
+  const spec=measured?w+' × '+h+' px':'Medidas admitidas: '+(formatsAllowed[a.placement||c.placement]||'No definidas');
+  return '<li><span>'+esc(a?.name||'Anuncio')+'</span><span>'+esc(labels[a.placement||c.placement]||'Sin ubicación')+' · '+esc(medium(a))+' · '+esc(spec)+'</span></li>';
  }).join('')||'<li>Sin anuncios registrados</li>';
 }
 function title(c){return '<strong>'+esc(c.name||'Campaña sin nombre')+'</strong><small>'+esc(objective[c.objective]||c.objective||'Objetivo sin definir')+' · '+esc(c.approvalStatus==='approved'?'Aprobada':c.approvalStatus==='rejected'?'Bloqueada':'En validación')+'</small>'}
@@ -60,7 +61,7 @@ function ageBreakdown(m,ad){
 }
 function drawActive(){
  const list=sortedActive();
- return list.length?list.map(c=>blocks(c,'<div class="tf-v8-tags"><span>'+esc(labels[c.placement]||'Sin tipo')+'</span><span>'+esc(c.budgetType==='daily'?'Presupuesto diario':'Presupuesto final')+': '+esc(currency(c))+'</span><span>'+number((c.ads||[]).length)+' anuncios</span></div><ul class="tf-v8-formats">'+formats(c)+'</ul>')).join(''):tableEmpty('No hay campañas activas.');
+ return list.length?list.map(c=>blocks(c,'<div class="tf-v8-tags"><span>'+esc(campaignTypes(c))+'</span><span>'+esc(c.budgetType==='daily'?'Presupuesto diario':'Presupuesto final')+': '+esc(currency(c))+'</span><span>'+number((c.ads||[]).length)+' anuncios</span></div><ul class="tf-v8-formats">'+formats(c)+'</ul>')).join(''):tableEmpty('No hay campañas activas.');
 }
 function drawDaily(){
  const list=sortedActive().sort((a,b)=>Number(a.budgetType==='total')-Number(b.budgetType==='total'));
@@ -175,10 +176,9 @@ function analytics(){
   }).filter(Boolean);
  });
  const grouped=live.reduce((acc,c)=>{
-  const qty=Array.isArray(c.ads)?c.ads.length:0;
-  if(qty>0){
-   const key=labels[c.placement]||'Otro tipo';
-   acc[key]=(acc[key]||0)+qty;
+  for(const ad of (Array.isArray(c.ads)?c.ads:[])){
+   const key=labels[ad.placement||c.placement]||'Otro tipo';
+   acc[key]=(acc[key]||0)+1;
   }
   return acc;
  },{});

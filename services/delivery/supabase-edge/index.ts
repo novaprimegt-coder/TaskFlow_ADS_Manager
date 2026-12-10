@@ -139,7 +139,7 @@ async function sync(req,db){
  const creativeMap=matchingCreativePlacements(owner,publicly);
  const creatives=creativeMap?Object.keys(creativeMap):[];
  const deliveryPlacements=[...new Set(Object.values(creativeMap||{}))];
- const abTest=owner.abTest===true&&creatives.length>=2;
+ const abTest=owner.abTest===true&&creatives.length>deliveryPlacements.length;
  const interestTopics=interests(owner.interestTopics);
  const topicsMatch=JSON.stringify(interestTopics)===JSON.stringify(interests(publicly?.interestTopics));
  const requested=Number(owner.requestedImpressions);
