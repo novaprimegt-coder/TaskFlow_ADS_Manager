@@ -83,12 +83,12 @@ try{
  assert.ok(rects[1].top>=rects[0].bottom+8,'Audience controls remain separated on mobile');
  console.log('Default general audience, historic choice, confirmation and compact layout verified.');
  // Use actual inline styles and campaign markup, with no network or login.
- const source=readFileSync(path('index.html'),'utf8');
- const modalStart=source.indexOf('<div class="modal" hidden="" id="campaignModal">');
- const modalEnd=source.indexOf('<div class="toast" id="toast">',modalStart);
+ const launchSource=readFileSync(path('index.html'),'utf8');
+ const modalStart=launchSource.indexOf('<div class="modal" hidden="" id="campaignModal">');
+ const modalEnd=launchSource.indexOf('<div class="toast" id="toast">',modalStart);
  assert.ok(modalStart>=0&&modalEnd>modalStart);
- const css=[...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m=>m[1]).join('\n');
- await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style>'+source.slice(modalStart,modalEnd));
+ const css=[...launchSource.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m=>m[1]).join('\n');
+ await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style>'+launchSource.slice(modalStart,modalEnd));
  await page.evaluate(()=>{document.getElementById('campaignModal').hidden=false;document.querySelectorAll('.wizard-page').forEach(n=>n.classList.toggle('active',n.dataset.page==='4'));document.getElementById('nextBtn').textContent='Lanzar ADS';document.getElementById('campaignProgressPanel').hidden=false;document.getElementById('campaignMessage').textContent='Cargando archivo publicitario: 12 %...';const p=document.getElementById('campaignProgress');p.hidden=false;p.value=12;});
  for(const viewport of [{width:320,height:568},{width:360,height:740},{width:412,height:850},{width:1280,height:800}]){
   await page.setViewportSize(viewport);
