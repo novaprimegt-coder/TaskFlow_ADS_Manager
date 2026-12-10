@@ -2314,6 +2314,22 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
  html body #overviewView .tf-v11-insights-mark{display:none}
 }
 </style>
+<style id="tf-ads-launch-v1213">
+#campaignModal .wizard{min-height:0!important}
+#campaignModal .wizard-body{min-height:0!important;min-width:0;overflow-y:auto!important;overscroll-behavior:contain;padding-bottom:0!important}
+#campaignModal .wizard-page{flex:0 0 auto}
+#campaignModal .tf-launch-footer{display:flex!important;flex-direction:column!important;align-items:stretch!important;position:sticky!important;bottom:0!important;z-index:12;flex:0 0 auto;gap:10px!important;margin: auto 0 0!important;padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px))!important;min-width:0;max-width:100%;box-sizing:border-box;background:#081b32!important}
+#campaignModal .tf-launch-actions{display:flex;align-items:stretch;justify-content:space-between;gap:8px;min-width:0}
+#campaignModal .tf-launch-actions .wizard-right{display:flex;flex:1;justify-content:flex-end;gap:8px;min-width:0}
+#campaignModal .tf-launch-progress{display:grid;gap:8px;min-width:0;padding:10px 12px;border:1px solid #407ba2;border-radius:10px;background:#123653;color:#e8f6ff}
+#campaignModal .tf-launch-progress[hidden],#campaignModal #campaignProgress[hidden]{display:none!important}
+#campaignModal #campaignMessage{margin:0!important;padding:0!important;min-height:0!important;background:transparent!important;color:#e8f6ff!important;font-size:13px!important;line-height:1.4!important;overflow-wrap:anywhere;max-height:min(24dvh,112px);overflow-y:auto}
+#campaignModal #campaignMessage.error{color:#ffd0dc!important}
+#campaignModal #campaignProgress{display:block;width:100%;height:9px;border:0;border-radius:999px;overflow:hidden;accent-color:#24c8ef;appearance:auto}
+#campaignModal .tf-launch-footer button{height:auto!important;min-height:44px;white-space:normal!important;line-height:1.25!important}
+@media(max-width:680px){#campaignModal .wizard{grid-template-rows:auto minmax(0,1fr)!important;min-height:0!important}#campaignModal .steps{min-height:0}#campaignModal .tf-launch-actions{display:grid;grid-template-columns:minmax(64px,.65fr) minmax(0,2fr)}#campaignModal .tf-launch-actions .wizard-right{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#campaignModal .tf-launch-footer button{font-size:12px!important;padding:9px 7px!important}}
+@media(max-width:340px){#campaignModal .tf-launch-actions{grid-template-columns:1fr}#campaignModal .tf-launch-actions #backBtn{min-height:36px}}
+</style>
 </head>
 <body>
 
@@ -2610,8 +2626,9 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <div class="ad-budget-summary" id="adBudgetSummary"></div>
 <div class="review" id="review"></div>
 </section>
-<footer class="wizard-footer"><button class="secondary" disabled="" id="backBtn" type="button">Atrás</button><div class="wizard-right"><button class="ghost" id="draftBtn" type="button">Guardar borrador</button><button class="primary" id="nextBtn" type="button">Continuar</button></div></footer>
-<p class="form-message" id="campaignMessage" role="status" aria-live="polite"></p>
+<footer class="wizard-footer tf-launch-footer">
+<div id="campaignProgressPanel" class="tf-launch-progress" hidden><p class="form-message" id="campaignMessage" role="status" aria-live="polite"></p><progress id="campaignProgress" aria-label="Progreso de carga publicitaria" max="100" hidden></progress></div>
+<div class="tf-launch-actions"><button class="secondary" disabled="" id="backBtn" type="button">Atrás</button><div class="wizard-right"><button class="ghost" id="draftBtn" type="button">Guardar borrador</button><button class="primary" id="nextBtn" type="button">Continuar</button></div></div></footer>
 </form>
 </div>
 </div>
@@ -3171,7 +3188,16 @@ let tfAdsAuthCheck=null;
 let authScreenInitialized=false;
 let fbApp=null,fbAuth=null,fbDb=null,fbStorage=null,currentUser=null,campaigns=[],step=1,objective='awareness',editingId=null,pendingMedia=null,existingMediaMeta=null,currentPreviewUrl=null,managerLevel='campaigns',selectedCampaignIds=new Set(),adDrafts=[],currentAdDraftId=null,isAdsAdmin=false,authReady=false;
 const placementSpecs={banner:{label:'Banner',width:1200,height:180,hdWidth:2400,hdHeight:360,accept:'image/jpeg,image/png,image/webp,image/gif',formats:'JPG · PNG · WEBP · GIF',specFormat:'Imagen / GIF',duration:'No aplica',frame:'banner'},entry:{label:'Anuncio de ingreso',width:1080,height:1920,hdWidth:2160,hdHeight:3840,accept:'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm',formats:'JPG · PNG · WEBP · GIF · MP4 · WEBM',specFormat:'Imagen / GIF / Video',duration:'Video: 10 s – 3 min',frame:'vertical'},interaction:{label:'Por interacción',width:1080,height:1920,hdWidth:2160,hdHeight:3840,accept:'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm',formats:'JPG · PNG · WEBP · GIF · MP4 · WEBM',specFormat:'Imagen / GIF / Video',duration:'Video: 10 s – 3 min',frame:'vertical'}};
-function clean(v){return String(v==null?'':v).trim()}function money(v){return new Intl.NumberFormat('es-GT',{style:'currency',currency:'GTQ'}).format(Number(v)||0)}function escapeHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function now(){return new Date().toISOString()}function makeId(){return 'cmp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,9)}function toast(msg){const e=$('toast');e.textContent=msg;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),2300)}function msg(text,type=''){const e=$('campaignMessage');e.textContent=text||'';e.className='form-message'+(type?' '+type:'')}function authMsg(text,type=''){const e=$('authMessage');e.textContent=text||'';e.className='form-message'+(type?' '+type:'')}
+function clean(v){return String(v==null?'':v).trim()}function money(v){return new Intl.NumberFormat('es-GT',{style:'currency',currency:'GTQ'}).format(Number(v)||0)}function escapeHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function now(){return new Date().toISOString()}function makeId(){return 'cmp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,9)}function toast(msg){const e=$('toast');e.textContent=msg;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),2300)}function msg(text,type=''){
+ const e=$('campaignMessage'),panel=$('campaignProgressPanel'),bar=$('campaignProgress');
+ const value=String(text||'');
+ e.textContent=value;e.className='form-message'+(type?' '+type:'');
+ panel.hidden=!value;
+ const percent=value.match(/(\d{1,3})\s*%/);
+ bar.hidden=!value||type==='error'||(!mediaSaveBusy&&!percent);
+ if(percent)bar.value=Math.max(0,Math.min(100,Number(percent[1])));
+ else bar.removeAttribute('value');
+}function authMsg(text,type=''){const e=$('authMessage');e.textContent=text||'';e.className='form-message'+(type?' '+type:'')}
 function readJSON(key,fallback){try{const v=localStorage.getItem(key);return v?JSON.parse(v):fallback}catch(_){return fallback}}function writeJSON(key,v){try{localStorage.setItem(key,JSON.stringify(v));return true}catch(_){return false}}
 // V14: conservamos creativos seleccionados mientras la campaña sigue como borrador.
 // IndexedDB es local al navegador: Firestore sincroniza datos, NO estos archivos binarios.
@@ -4986,7 +5012,7 @@ function setStep(n){
  qa('.step').forEach(s=>s.classList.toggle('active',Number(s.dataset.step)===step));
  qa('.wizard-page').forEach(p=>p.classList.toggle('active',Number(p.dataset.page)===step));
  $('backBtn').disabled=step===1;
- $('nextBtn').textContent=step===4?(editingId?'Guardar cambios':'Guardar campaña'):'Continuar';
+ $('nextBtn').textContent=step===4?'Lanzar ADS':'Continuar';
  $('wizardSubtitle').textContent={1:'Objetivo y estructura',2:'Tipo de anuncio, ubicación y audiencia',3:'Presupuesto, calendario y distribución',4:'Anuncios, creativos y revisión'}[step];
  if(step===2){refreshInterestAvailability();void loadCommercialStatus(true)}
  if(step===3)renderBudgetAllocation();
@@ -5080,7 +5106,7 @@ function review(){
  commitCurrentAd();
  const mode=currentBudgetMode(),count=adDrafts.length;
  const ready=adDrafts.filter(a=>creativeFitsPlacement(a.mediaMeta,a.placement)).length;
- $('review').innerHTML='<b>'+escapeHtml(clean($('campaignName').value)||'Campaña sin nombre')+'</b><br>Objetivo: '+escapeHtml(objectiveLabel(objective))+'<br>Acción al pulsar: '+escapeHtml(goalDetails(objective).cta)+'<br>Formato de la campaña: '+escapeHtml([...new Set(adDrafts.map(a=>a.placement))].map(placementLabel).join(' · '))+'<br>Audiencia: '+escapeHtml($('tfAdsAudienceAll').checked?'Para todos (sin intereses)':'Por intereses')+' · '+escapeHtml(locationLabel({city:$('city').value,region:$('region').value,country:$('country').value}))+' · '+escapeHtml($('ageMin').value)+'–'+escapeHtml($('ageMax').value)+' años<br>Presupuesto: '+escapeHtml(money($('budgetAmount').value))+' '+($('budgetType').value==='daily'?'diario':'total')+'<br>Distribución: '+(mode==='system'?'Rotación automática de anuncios':'Partes iguales')+'<br>Estrategia: '+escapeHtml(({balanced:'Equilibrada',reach:'Maximizar oportunidades',steady:'Reducir repeticiones'})[$('deliveryStrategy').value]||'Equilibrada')+'<br>Frecuencia: '+escapeHtml($('frequencyCap').value)+' por sesión y día<br>Anuncios: '+count+' creados · '+ready+' con creativo validado<br>Impresiones estimadas: '+escapeHtml($('tfImpressionEstimate').textContent)+'<br>Meta del período: '+(Number($('requestedImpressions').value)>0?escapeHtml($('requestedImpressions').value)+' solicitadas (sin autorización)':'Sin cupo total solicitado')+'<br>Prueba A/B: '+($('abTest').checked?'Activada':'Desactivada')+'<br>Estado al guardar: '+escapeHtml((editingId?campaigns.find(c=>c.id===editingId)?.status:null)==='active'?'Activa (pendiente de revisión al editar)':(editingId?campaigns.find(c=>c.id===editingId)?.status:null)==='paused'?'Pausada':'Activación automática al guardar')+'<br>La campaña completa entra en validación automática. Se publicará solo cuando se complete la verificación y el saldo lo permita.';
+ $('review').innerHTML='<b>'+escapeHtml(clean($('campaignName').value)||'Campaña sin nombre')+'</b><br>Objetivo: '+escapeHtml(objectiveLabel(objective))+'<br>Acción al pulsar: '+escapeHtml(goalDetails(objective).cta)+'<br>Formato de la campaña: '+escapeHtml([...new Set(adDrafts.map(a=>a.placement))].map(placementLabel).join(' · '))+'<br>Audiencia: '+escapeHtml($('tfAdsAudienceAll').checked?'Para todos (sin intereses)':'Por intereses')+' · '+escapeHtml(locationLabel({city:$('city').value,region:$('region').value,country:$('country').value}))+' · '+escapeHtml($('ageMin').value)+'–'+escapeHtml($('ageMax').value)+' años<br>Presupuesto: '+escapeHtml(money($('budgetAmount').value))+' '+($('budgetType').value==='daily'?'diario':'total')+'<br>Distribución: '+(mode==='system'?'Rotación automática de anuncios':'Partes iguales')+'<br>Estrategia: '+escapeHtml(({balanced:'Equilibrada',reach:'Maximizar oportunidades',steady:'Reducir repeticiones'})[$('deliveryStrategy').value]||'Equilibrada')+'<br>Frecuencia: '+escapeHtml($('frequencyCap').value)+' por sesión y día<br>Anuncios: '+count+' creados · '+ready+' con creativo validado<br>Impresiones estimadas: '+escapeHtml($('tfImpressionEstimate').textContent)+'<br>Meta del período: '+(Number($('requestedImpressions').value)>0?escapeHtml($('requestedImpressions').value)+' solicitadas (sin autorización)':'Sin cupo total solicitado')+'<br>Prueba A/B: '+($('abTest').checked?'Activada':'Desactivada')+'<br>Estado al lanzar: Activa automáticamente tras confirmar los archivos.<br>La entrega comienza cuando la validación y el saldo lo permiten.';
  renderAdDraftList();
 }
 async function saveCampaign(){
@@ -5096,15 +5122,27 @@ async function saveCampaign(){
    for(let i=0;i<adDrafts.length;i++){
    const a=adDrafts[i];
    msg('Preparando archivo '+(i+1)+' de '+adDrafts.length+'...');
-   await uploadCreative(id,a,a.placement);
+   await confirmCreativeForLaunch(id,a,a.placement,objective);
    cleanAds.push({id:a.id,placement:a.placement,name:clean(a.name)||('Anuncio '+(i+1)),destination:clean(a.destination),sound:!!a.sound,mediaMeta:a.mediaMeta||null,src:a.src||'',storagePath:a.storagePath||'',createdAt:a.createdAt||now(),updatedAt:now()});
   }
   msg('Guardando datos de la campaña...');
-  const first=cleanAds[0]||{},approvalStatus=existing?.approvalStatus==='approved'?'pending':(existing?.approvalStatus||'pending');
-  const c={id,ownerUid:currentUser.id,businessName:currentUser.company||'',name:clean($('campaignName').value),campaignGroup:clean($('campaignGroup').value)||clean($('campaignName').value),objective,status:existing?.status==='paused'?'paused':'active',approvalStatus,placement:first.placement||defaultPlacement(),interestTopics:readCampaignInterests(),country:$('country').value,region:clean($('region').value),city:clean($('city').value),neighborhood:clean($('neighborhood').value),radius:Number($('radius').value)||0,ageMin:Number($('ageMin').value)||18,ageMax:Number($('ageMax').value)||65,budgetType:$('budgetType').value,budget:Number($('budgetAmount').value)||0,budgetDistribution:mode,abTest:$('abTest').checked,deliveryStrategy:$('deliveryStrategy').value,frequencyCap:Number($('frequencyCap').value),...currentImpressionFields(),start:$('startDate').value,end:$('endDate').value,ads:cleanAds,adCount:cleanAds.length,adName:first.name||'',destination:first.destination||'',sound:!!first.sound,mediaMeta:first.mediaMeta||null,createdAt:existing?.createdAt||now(),updatedAt:now()};
+  const first=cleanAds[0]||{},approvalStatus='pending';
+  const c={id,ownerUid:currentUser.id,businessName:currentUser.company||'',name:clean($('campaignName').value),campaignGroup:clean($('campaignGroup').value)||clean($('campaignName').value),objective,status:'active',approvalStatus,placement:first.placement||defaultPlacement(),interestTopics:readCampaignInterests(),country:$('country').value,region:clean($('region').value),city:clean($('city').value),neighborhood:clean($('neighborhood').value),radius:Number($('radius').value)||0,ageMin:Number($('ageMin').value)||18,ageMax:Number($('ageMax').value)||65,budgetType:$('budgetType').value,budget:Number($('budgetAmount').value)||0,budgetDistribution:mode,abTest:$('abTest').checked,deliveryStrategy:$('deliveryStrategy').value,frequencyCap:Number($('frequencyCap').value),...currentImpressionFields(),start:$('startDate').value,end:$('endDate').value,ads:cleanAds,adCount:cleanAds.length,adName:first.name||'',destination:first.destination||'',sound:!!first.sound,mediaMeta:first.mediaMeta||null,createdAt:existing?.createdAt||now(),updatedAt:now()};
+  if(!campaignReady(c))throw Error('No se confirmó la disponibilidad de todos los creativos.');
   await syncCampaignDoc(c);
   msg('Confirmando el estado de la campaña...');
   await syncPublicCampaign(c);
+  // Activar y, si la sesión tiene autorización administrativa, validar la misma
+  // campaña inmediatamente, sin depender del siguiente ciclo de la cola.
+  let launchWarning='';
+  if(isAdsAdmin&&autoApprovalEligible(c)){
+   msg('Validando y publicando anuncio en TaskFlow...');
+   try{
+    await adminReviewCampaign(c.ownerUid,c.id,true,null,true);
+    const confirmed=await withDeadline(campaignsRef(c.ownerUid).doc(c.id).get({source:'server'}),12000,'No se confirmó la revisión.');
+    if(confirmed.exists){const remote=confirmed.data();c.approvalStatus=remote.approvalStatus||'pending';c.reviewedAt=remote.reviewedAt||'';c.reviewedBy=remote.reviewedBy||'';}
+   }catch(error){launchWarning=String(error?.message||'Validación pendiente.');console.warn('ADS: revisión de lanzamiento pendiente',launchWarning)}
+  }
   const idx=campaigns.findIndex(x=>x.id===id);
   if(idx>=0)campaigns[idx]=c;else campaigns.unshift(c);
   campaigns.sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -5112,7 +5150,7 @@ async function saveCampaign(){
   if(isAdsAdmin)void autoApproveQueuedCampaigns(true);
   // No borrar creativos remotos al editar: pueden estar referenciados por copias.
    // La copia local se conserva; no se elimina automáticamente.
-toast(c.status==='draft'?'Borrador guardado. Activa la campaña cuando esté completa.':c.approvalStatus==='approved'?'Cambios guardados y campaña sincronizada.':'Campaña guardada. Validación automática pendiente.');
+toast(launchWarning?'Campaña activa; revisión pendiente: '+launchWarning:c.approvalStatus==='approved'?'ADS lanzado y sincronizado. La entrega depende de la autorización comercial.':'Campaña activa; validación automática pendiente antes de su entrega.');
  }catch(e){
   console.warn('No se completó el guardado:',e?.code||e?.message);
   msg('No se pudieron confirmar los cambios. '+(e?.message||'Comprueba la conexión e inténtalo de nuevo.')+' Se conservaron en el formulario.','error');
@@ -5152,7 +5190,7 @@ async function saveDraft(){
    for(let i=0;i<adDrafts.length;i++){
     const a=adDrafts[i];
     if(!a._blob||!creativeFitsPlacement(a.mediaMeta,a.placement))continue;
-    try{await uploadCreative(id,a,a.placement);Object.assign(ads[i],{src:a.src,storagePath:a.storagePath,pendingMediaLocal:false})}
+    try{await uploadCreative(id,a,a.placement);Object.assign(ads[i],{src:a.src,storagePath:a.storagePath,mediaMeta:a.mediaMeta,pendingMediaLocal:false})}
     catch(e){console.warn('Creativo pendiente de sincronizar:',e?.message);if(!localMediaOk)throw e}
    }
    if(!localMediaOk&&adDrafts.some(a=>a._blob))throw new Error('No se confirmó la carga ni la copia local de todos los archivos. No cierres el formulario.');
@@ -5181,25 +5219,49 @@ async function duplicateCampaign(id){
 }
 function campaignReady(c){const n=normalizeCampaign(c);return n.ads.length>0&&n.ads.every(a=>!a.pendingMediaLocal&&creativeFitsPlacement(a.mediaMeta,a.placement||n.placement)&&/^https:\/\//i.test(a.src||'')&&!!placementSpecs[a.placement||n.placement]&&!validateGoalDestination(c.objective||'awareness',a.destination))}
 const campaignBusy=new Set();
+// Verify an existing URL, or resume the exact selected local creative. Never
+// publish the previous URL when a replacement is pending.
+async function confirmCreativeForLaunch(campaignId,a,placement,goal){
+ const label='«'+(a.name||'Anuncio')+'»';
+ const spec=placementSpecs[placement];
+ const destinationError=validateGoalDestination(goal||'awareness',a.destination);
+ if(destinationError)throw Error(label+': '+destinationError);
+ if(!creativeFitsPlacement(a.mediaMeta,placement))throw Error(label+': el formato, las medidas o la duración no corresponden al espacio elegido.');
+ if(a._blob instanceof Blob){
+  await uploadCreative(campaignId,a,placement);
+ }else{
+  if(a.pendingMediaLocal)throw Error(label+': falta confirmar la copia local del creativo nuevo. Abre la campaña en el dispositivo donde seleccionaste el archivo.');
+  if(!/^https:\/\//i.test(a.src||''))throw Error(label+': falta el enlace del archivo. Edita el creativo y selecciona el original si no hay copia local.');
+  let error;
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const info=await probeCreativeMedia(a.src,a.mediaMeta.kind==='video',40000);
+    if(!creativeSizeAllowed(info.width,info.height,spec)||(a.mediaMeta.kind==='video'&&(!Number.isFinite(info.duration)||Math.abs(info.duration-a.mediaMeta.duration)>0.25)))throw Error('Las medidas o duración del archivo remoto no coinciden.');
+    error=null;break;
+   }catch(e){error=e}
+  }
+  if(error)throw Error(label+': no se pudo comprobar el archivo remoto. '+(error.message||'Comprueba la conexión.')+' El creativo se conserva para reintentar.');
+ }
+ if(a.pendingMediaLocal||!/^https:\/\//i.test(a.src||''))throw Error(label+': el almacenamiento no confirmó un enlace válido; el original se conserva.');
+ return true;
+}
 async function prepareCreativeForActivation(c){
- if(campaignReady(c))return true;
  const ads=normalizeCampaign(c).ads.map(a=>({...a}));
  if(!ads.length)throw new Error('Esta campaña no contiene anuncios. Edita la campaña y añade al menos uno.');
+ // Restore only the explicitly pending replacement; never substitute an old backup.
  await restoreDraftMedia(c.id,ads);
  let updated=false;
  for(const a of ads){
-  if(a.src&&a.mediaMeta&&!a.pendingMediaLocal)continue;
-  if(!(a._blob instanceof Blob))throw new Error('Falta el archivo de «'+(a.name||'Anuncio')+'». Edita la campaña y selecciónalo nuevamente.');
-  await uploadCreative(c.id,a,a.placement||c.placement);
-  updated=true;
+  const hadLocal=a._blob instanceof Blob;
+  await confirmCreativeForLaunch(c.id,a,a.placement||c.placement,c.objective);
+  updated=updated||hadLocal;
  }
  const changed={...c,ads:ads.map(a=>{const {_blob,_placement,...safe}=a;return {...safe,pendingMediaLocal:false}}),adCount:ads.length};
  changed.mediaMeta=changed.ads[0]?.mediaMeta||null;
- if(!campaignReady(changed))throw new Error('Uno de los archivos todavía no está disponible. Revisa los creativos de la campaña.');
+ if(!campaignReady(changed))throw new Error('No se confirmó la disponibilidad de todos los creativos; revisa el anuncio indicado.');
  if(updated){
   await syncCampaignDoc(changed);
   Object.assign(c,changed);saveCampaigns();
-  // La copia local se conserva después de activar la campaña.
  }
  return true;
 }
@@ -5210,8 +5272,8 @@ async function toggleCampaign(id){
  try{
   const conflict=c.status!=='active'&&deliveryConflict(c);
   if(conflict)throw new Error(conflict);
-  if(c.status!=='active'&&!campaignReady(c)){
-   toast('Preparando archivos de la campaña...');
+  if(c.status!=='active'){
+   toast('Comprobando archivos de la campaña...');
    await prepareCreativeForActivation(c);
   }
   if(c.status!=='active'&&!campaignReady(c))throw new Error('Los anuncios aún no tienen archivos disponibles.');
