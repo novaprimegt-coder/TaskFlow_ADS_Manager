@@ -191,6 +191,8 @@ test("carga paralela confirma ambos destinos y espera incluso si uno falla",asyn
  assert.equal(ctx.parallelMediaAllowed({size:1000},undefined),true);
  assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"3g",downlink:20}),false);
  assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"4g",downlink:12}),true);
+ assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"4g",downlink:5}),true);
+ assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"4g",downlink:4}),false);
  let finishArchive,finishDelivery,started=[];
  const pair=ctx.completeMediaCopies(()=>{started.push("archive");return new Promise(r=>finishArchive=r)},()=>{started.push("delivery");return new Promise(r=>finishDelivery=r)},true);
  await Promise.resolve();assert.deepEqual(started,["archive","delivery"]);
