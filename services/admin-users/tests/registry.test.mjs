@@ -106,7 +106,7 @@ test("El panel administrativo requiere permiso firmado y no expone vistas a anun
  assert.match(index,/if\(!isAdsAdmin\)/);
  assert.match(index,/getAdminClaim\(admin\)/);
  assert.match(index,/tfRegisteredUsersPanel/);
- assert.match(adminUi,/historicalComplete/); // Confirmation label is intentionally distinct from canonical Firebase list.
+ assert.match(adminUi,/No es el censo histórico completo/); // No confundir cuentas sincronizadas con censo Firebase.
  assert.match(adminUi,/cuentas sincronizadas/);
  assert.doesNotMatch(adminUi,/innerHTML\s*=/);
 });
