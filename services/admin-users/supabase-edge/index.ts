@@ -127,8 +127,8 @@ Deno.serve(async req=>{
  try{
   const user=await identity(req);
   const path=new URL(req.url).pathname.replace(/\/+$/,"");
-  if(req.method==="POST"&&path.endsWith("/sync"))return response(req,200,await sync(database(),user));
   if(req.method==="POST"&&path.endsWith("/ads/sync"))return response(req,200,await adsSync(database(),user));
+  if(req.method==="POST"&&path.endsWith("/sync"))return response(req,200,await sync(database(),user));
   if(req.method==="POST"&&path.endsWith("/remove-me"))return response(req,200,await removeMe(database(),user));
   if(req.method==="GET"&&path.endsWith("/admin/users"))return response(req,200,await adminUsers(database(),user,req));
   if(req.method==="GET"&&path.endsWith("/admin/ads-users"))return response(req,200,await adminAdsUsers(database(),user,req));
