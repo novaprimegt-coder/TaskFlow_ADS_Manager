@@ -22,7 +22,7 @@ export function mount(root,getToken){
  heading.append(intro,refresh);
  const stats=el("div","tf-registry-stats");
  const count=el("strong","tf-registry-count","—");
- const countLabel=el("span","","cuentas sincronizadas");
+ const countLabel=el("span","","cuentas registradas");
  stats.append(count,countLabel);
  const status=el("p","tf-registry-status","Consultando cuentas verificadas…");
  status.setAttribute("role","status");status.setAttribute("aria-live","polite");
