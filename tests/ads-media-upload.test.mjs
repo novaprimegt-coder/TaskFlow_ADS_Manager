@@ -80,3 +80,29 @@ test("archivo pendiente no puede publicarse utilizando el enlace anterior",()=>{
  assert.equal(context.campaignReady({placement:"entry",ads:[{...ad,pendingMediaLocal:true}]}),false);
  assert.equal(context.campaignReady({placement:"entry",ads:[{...ad,mediaMeta:{...ad.mediaMeta,width:1200}}]}),false);
 });
+
+test("avatar privado optimizado: no depende de Storage ni altera la foto de TaskFlow",()=>{
+ assert.match(html,/const ADS_PROFILE_PHOTO_MAX=20\*1024\*1024/);
+ assert.match(html,/const ADS_PROFILE_DATA_LIMIT=180000/);
+ assert.match(html,/async function optimizeProfilePhoto/);
+ assert.match(html,/await saveCommercialPhoto\(owner,data\)/);
+ assert.match(html,/await saveCommercialPhoto\(cred\.user\.uid,preparedProfilePhoto/);
+ assert.doesNotMatch(html,/updateProfile\(\{photoURL:/);
+ assert.match(html,/verified\?\.profilePhotoData!==data/);
+ assert.match(html,/currentDocument\.exists/);
+ assert.match(html,/profilePhotoData:safeProfilePhotoData\(business\?\.profilePhotoData\)/);
+});
+test("avatar solo admite JPEG optimizado, no HTML ni URLs arbitrarias",()=>{
+ const ctx={ADS_PROFILE_DATA_LIMIT:180000};
+ runInNewContext(functionSource("function safeProfilePhotoData(","async function optimizeProfilePhoto"),ctx);
+ assert.equal(ctx.safeProfilePhotoData("data:image/jpeg;base64,YQ=="),"data:image/jpeg;base64,YQ==");
+ for(const data of ["data:image/svg+xml;base64,YQ==","javascript:alert(1)","https://example.test/a","data:image/jpeg;base64,"+"A".repeat(180000)])assert.equal(ctx.safeProfilePhotoData(data),"");
+});
+test("guardar foto no cambia avatar anterior si la confirmación falla",async()=>{
+ const currentUser={id:"u1",profilePhotoData:"old"},button={disabled:false,title:"",setAttribute(){},removeAttribute(){}},input={value:"file"};
+ let fail=true,renders=0;
+ const ctx={profilePhotoBusy:false,currentUser,fbAuth:{currentUser:{uid:"u1"}},$:id=>id==="sidebarPhotoButton"?button:input,optimizeProfilePhoto:async()=>"new",saveCommercialPhoto:async()=>{if(fail)throw Error("failed")},renderBusinessAvatar:()=>renders++,toast(){}};
+ runInNewContext(functionSource("async function updateSidebarProfilePhoto(","function setAuthMode"),ctx);
+ await ctx.updateSidebarProfilePhoto({});assert.equal(currentUser.profilePhotoData,"old");assert.equal(renders,0);assert.equal(button.disabled,false);
+ fail=false;await ctx.updateSidebarProfilePhoto({});assert.equal(currentUser.profilePhotoData,"new");assert.equal(renders,1);assert.equal(button.disabled,false);
+});

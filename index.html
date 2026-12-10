@@ -2447,7 +2447,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <label for="profilePhotoInput">Foto de perfil de usuario o empresa <span class="tf-ads-photo-required">(obligatoria)</span></label>
 <div class="tf-ads-profile-photo-picker">
 <span class="tf-ads-photo-preview" id="profilePhotoPreview" aria-hidden="true"><svg class="tf-icon"><use href="#i-image"></use></svg></span>
-<div class="tf-ads-photo-picker-copy"><input accept="image/jpeg,image/png,image/webp" id="profilePhotoInput" type="file" aria-describedby="profilePhotoHelp" required/><small id="profilePhotoHelp">JPG, PNG o WebP · máximo 5 MB. Será la imagen mostrada en tu cuenta.</small></div>
+<div class="tf-ads-photo-picker-copy"><input accept="image/jpeg,image/png,image/webp" id="profilePhotoInput" type="file" aria-describedby="profilePhotoHelp" required/><small id="profilePhotoHelp">JPG, PNG o WebP · máximo 20 MB. Se optimiza para tu perfil comercial.</small></div>
 </div>
 </div>
 <div class="field"><label>Correo electrónico</label><input autocomplete="email" id="email" maxlength="160" placeholder="correo@empresa.com" type="email"/></div>
@@ -3224,7 +3224,7 @@ async function getBusiness(uid){
   const raw=await response.json();
   if(!raw||typeof raw.fields!=='object')throw Object.assign(new Error('Respuesta de perfil inválida.'),{code:'ads/profile-invalid'});
   const data={};
-  for(const key of ['ownerUid','ownerName','ownerEmail','businessName','accountStatus','profilePhotoURL','photoStoragePath','country']){
+  for(const key of ['ownerUid','ownerName','ownerEmail','businessName','accountStatus','profilePhotoURL','photoStoragePath','profilePhotoData','country']){
    const field=raw.fields[key];
    if(field&&typeof field.stringValue==='string')data[key]=field.stringValue;
   }
@@ -3250,41 +3250,58 @@ async function getAdminClaim(user){
 /* Foto de cuenta comercial: mismo almacenamiento Firebase Storage de ADS.
    La foto no se coloca en almacenamiento local, ni se envía a anuncios. */
 const ADS_PROFILE_IMAGE_TYPES=Object.freeze({'image/jpeg':'jpg','image/png':'png','image/webp':'webp'});
-const ADS_PROFILE_PHOTO_MAX=5*1024*1024;
+const ADS_PROFILE_PHOTO_MAX=20*1024*1024;
+const ADS_PROFILE_DATA_LIMIT=180000;
+let profilePhotoBusy=false,profilePhotoRenderSequence=0;
 let profilePreviewObjectUrl='';
 function photoFileError(file){
  if(!(file instanceof File))return 'Selecciona una foto de perfil para crear la cuenta.';
  if(!Object.prototype.hasOwnProperty.call(ADS_PROFILE_IMAGE_TYPES,file.type))
   return 'La foto debe ser JPG, PNG o WebP.';
  if(file.size<1||file.size>ADS_PROFILE_PHOTO_MAX)
-  return 'La foto no puede superar 5 MB.';
+  return 'La foto no puede superar 20 MB.';
  return '';
 }
-async function validatePhotoPixels(file){
+async function decodeProfileImage(file){
  const err=photoFileError(file);if(err)throw Error(err);
- let image=null;
+ if(typeof createImageBitmap==='function'){
+  try{return await withDeadline(createImageBitmap(file),10000,'No se pudo decodificar la foto.')}catch(_){}
+ }
+ const objectUrl=URL.createObjectURL(file);
+ try{return await withDeadline(new Promise((resolve,reject)=>{
+  const picture=new Image();picture.onload=()=>resolve(picture);
+  picture.onerror=()=>reject(Error('No se pudo abrir esta imagen.'));picture.src=objectUrl;
+ }),12000,'No se pudo leer la foto a tiempo.')}finally{URL.revokeObjectURL(objectUrl)}
+}
+function profileImageSize(image){
+ const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height;
+ if(width<96||height<96||width>12000||height>12000)throw Error('La foto debe medir entre 96 y 12,000 píxeles por lado.');
+ return {width,height};
+}
+async function validatePhotoPixels(file){
+ const image=await decodeProfileImage(file);
+ try{profileImageSize(image);return true}finally{image.close?.()}
+}
+function safeProfilePhotoData(value){
+ return typeof value==='string'&&value.length<=ADS_PROFILE_DATA_LIMIT&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:'';
+}
+async function optimizeProfilePhoto(file){
+ const image=await decodeProfileImage(file);
  try{
-  if(typeof createImageBitmap==='function'){
-   image=await createImageBitmap(file);
-   if(image.width<96||image.height<96||image.width>12000||image.height>12000)
-    throw Error('Selecciona una imagen de al menos 96 × 96 píxeles.');
-   return true;
+  const {width,height}=profileImageSize(image);
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+  if(!ctx)throw Error('No se pudo preparar la foto.');
+  for(const edge of [512,384,256]){
+   const ratio=Math.min(1,edge/Math.max(width,height));
+   canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio));
+   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.drawImage(image,0,0,canvas.width,canvas.height);
+   for(const quality of [0.86,0.72,0.58]){
+    const data=safeProfilePhotoData(canvas.toDataURL('image/jpeg',quality));if(data)return data;
+   }
   }
-  // Compatibilidad con navegadores sin createImageBitmap.
-  await new Promise((resolve,reject)=>{
-   const objectUrl=URL.createObjectURL(file),picture=new Image();
-   picture.onload=()=>{
-    const valid=picture.naturalWidth>=96&&picture.naturalHeight>=96&&
-     picture.naturalWidth<=12000&&picture.naturalHeight<=12000;
-    URL.revokeObjectURL(objectUrl);
-    valid?resolve():reject(Error('La foto debe medir al menos 96 × 96 píxeles.'));
-   };
-   picture.onerror=()=>{URL.revokeObjectURL(objectUrl);reject(Error('No se pudo abrir esta imagen.'))};
-   picture.src=objectUrl;
-  });
-  return true;
- }catch(err){throw Error(err?.message||'El archivo no es una imagen válida.')}
- finally{try{image?.close?.()}catch(_){}}
+  throw Error('No se pudo optimizar la foto para el perfil.');
+ }finally{image.close?.()}
 }
 function clearPhotoPreview(){
  if(profilePreviewObjectUrl){URL.revokeObjectURL(profilePreviewObjectUrl);profilePreviewObjectUrl=''}
@@ -3306,32 +3323,57 @@ async function showPhotoPreview(file){
   authMsg('');
  }catch(e){authMsg(e?.message||'La imagen no es válida.','error');$('profilePhotoInput').value=''}
 }
-async function uploadAccountPhoto(uid,file){
- if(!fbStorage||!fbAuth?.currentUser||fbAuth.currentUser.uid!==uid)
-  throw Error('No se pudo verificar el acceso para subir la foto.');
- await validatePhotoPixels(file);
- const ext=ADS_PROFILE_IMAGE_TYPES[file.type];
- // Sigue exactamente la estructura autorizada para archivos ADS por propietario.
- const storagePath='ads/'+uid+'/profile/avatar/profile_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)+'.'+ext;
- const target=fbStorage.ref(storagePath);
- const snapshot=await target.put(file,{contentType:file.type,cacheControl:'private,max-age=3600'});
- const photoURL=await snapshot.ref.getDownloadURL();
- if(!/^https:\/\//i.test(photoURL))throw Error('No se obtuvo una dirección segura de la foto.');
- return {photoURL,photoStoragePath:storagePath};
+// Avatar comercial privado: se guarda en el perfil ADS, sin depender de Storage.
+async function saveCommercialPhoto(uid,data,createFields=null){
+ const user=fbAuth?.currentUser;
+ if(!user||user.uid!==uid||!safeProfilePhotoData(data))throw Error('No se pudo verificar la sesión o la foto.');
+ const ref=businessRef(uid),existing=await getBusiness(uid);
+ if(fbAuth?.currentUser?.uid!==uid)throw Error('La sesión cambió.');
+ const fields={profilePhotoData:data};
+ if(!existing)Object.assign(fields,createFields||{ownerUid:uid,ownerName:user.displayName||user.email||'Usuario',ownerEmail:user.email||'',businessName:currentUser?.company||'Cuenta comercial',country:'GT',accountStatus:'active'});
+ const payload={...fields,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
+ if(!existing)payload.createdAt=firebase.firestore.FieldValue.serverTimestamp();
+ let writeError;
+ try{await withDeadline(existing?ref.update(payload):ref.set(payload,{merge:true}),8500,'El guardado SDK no respondió.')}
+ catch(error){
+  writeError=error;
+  const token=await withDeadline(user.getIdToken(),8000,'No se pudo verificar la sesión.');
+  if(fbAuth?.currentUser?.uid!==uid)throw Error('La sesión cambió.');
+  const url=new URL('https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(FIREBASE_CONFIG.projectId)+'/databases/(default)/documents/users/'+encodeURIComponent(uid)+'/adsManager/business');
+  Object.keys(fields).forEach(key=>url.searchParams.append('updateMask.fieldPaths',key));
+  url.searchParams.set('currentDocument.exists',String(!!existing));
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+   const response=await fetch(url.href,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({fields:Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,{stringValue:String(value)}]))}),cache:'no-store',signal:controller.signal});
+   if(!response.ok)throw Error('El servidor no confirmó el guardado de la foto.');
+   writeError=null;
+  }catch(e){writeError=e}finally{clearTimeout(timer)}
+ }
+ let verified=null;
+ try{verified=await getBusiness(uid)}catch(e){if(!writeError)writeError=e}
+ if(fbAuth?.currentUser?.uid!==uid)throw Error('La sesión cambió.');
+ if(verified?.profilePhotoData!==data)throw Error(writeError?.message||'No se pudo confirmar la foto guardada. Inténtalo nuevamente.');
+ return true;
 }
 function renderBusinessAvatar(){
  const user=currentUser;if(!user)return;
  const company=clean(user.company),owner=clean(user.name),label=company&&company!=='Cuenta comercial'?company:owner||'Cuenta comercial';
  $('sidebarAccountTitle').textContent=label;
  $('sidebarAccountSubtitle').textContent=owner&&owner!==label?owner:'TaskFlow ADS · cuenta comercial';
- const url=user.profilePhotoURL||'';
- const image=$('sidebarProfileImage'),fallback=$('sidebarProfileFallback');
+ const url=safeProfilePhotoData(user.profilePhotoData)||user.profilePhotoURL||'';
+ const image=$('sidebarProfileImage'),fallback=$('sidebarProfileFallback'),sequence=++profilePhotoRenderSequence;
  fallback.textContent=initials(label,user.email);
  image.hidden=true;fallback.hidden=false;
- image.onerror=()=>{image.hidden=true;fallback.hidden=false};
- if(/^https:\/\//i.test(url)){
-  image.onload=()=>{if(currentUser===user){image.hidden=false;fallback.hidden=true}};
-  image.src=url;
+ let retries=0;
+ const current=()=>currentUser?.id===user.id&&sequence===profilePhotoRenderSequence;
+ image.onload=()=>{if(current()){image.hidden=false;fallback.hidden=true}};
+ image.onerror=()=>{
+  if(!current())return;
+  if(/^https:\/\//i.test(url)&&retries++<2){setTimeout(()=>{if(current()){image.removeAttribute('src');image.src=url}},700*retries);return}
+  image.hidden=true;fallback.hidden=false;
+ };
+ if(safeProfilePhotoData(url)||/^https:\/\//i.test(url)){
+  image.src=url;if(image.complete&&image.naturalWidth>0&&current()){image.hidden=false;fallback.hidden=true}
  }else image.removeAttribute('src');
 }
 function syncMenuAccessibility(){
@@ -3341,24 +3383,22 @@ function syncMenuAccessibility(){
  btn.title=opened?'Cerrar menú':'Abrir menú';
 }
 async function updateSidebarProfilePhoto(file){
- if(!currentUser||!fbAuth?.currentUser||fbAuth.currentUser.uid!==currentUser.id)return;
- const button=$('sidebarPhotoButton'),owner=currentUser.id;button.disabled=true;
+ if(profilePhotoBusy||!currentUser||fbAuth?.currentUser?.uid!==currentUser.id)return;
+ const button=$('sidebarPhotoButton'),input=$('sidebarPhotoInput'),owner=currentUser.id;
+ profilePhotoBusy=true;button.disabled=true;button.setAttribute('aria-busy','true');
+ button.title='Guardando foto de perfil…';
  try{
-  const photo=await uploadAccountPhoto(owner,file);
-  if(!fbAuth?.currentUser||fbAuth.currentUser.uid!==owner)throw Error('La sesión cambió.');
-  await businessRef(owner).set({
-   profilePhotoURL:photo.photoURL,photoStoragePath:photo.photoStoragePath,
-   updatedAt:firebase.firestore.FieldValue.serverTimestamp()
-  },{merge:true});
-  await fbAuth.currentUser.updateProfile({photoURL:photo.photoURL});
+  const data=await optimizeProfilePhoto(file);
+  if(currentUser?.id!==owner||fbAuth?.currentUser?.uid!==owner)throw Error('La sesión cambió.');
+  toast('Guardando foto de perfil…');
+  await saveCommercialPhoto(owner,data);
   if(currentUser?.id===owner){
-   currentUser.profilePhotoURL=photo.photoURL;
-   currentUser.photoStoragePath=photo.photoStoragePath;
+   currentUser.profilePhotoData=data;
    renderBusinessAvatar();
-   toast('Foto de perfil actualizada.');
+   toast('Foto de perfil guardada y verificada.');
   }
- }catch(err){toast(err?.message||'No se pudo actualizar la foto.')}
- finally{button.disabled=false;$('sidebarPhotoInput').value=''}
+ }catch(err){toast((err?.message||'No se pudo actualizar la foto.')+' La foto anterior se conserva.')}
+ finally{profilePhotoBusy=false;button.disabled=false;button.removeAttribute('aria-busy');button.title='Actualizar foto de perfil';input.value=''}
 }
 
 function setAuthMode(mode){resetPasswordVisibility();const reg=mode==='register';$('loginTab').classList.toggle('active',!reg);$('registerTab').classList.toggle('active',reg);$('loginTab').setAttribute('aria-selected',String(!reg));$('registerTab').setAttribute('aria-selected',String(reg));$('nameField').hidden=!reg;$('companyField').hidden=!reg;$('profilePhotoField').hidden=!reg;$('profilePhotoInput').required=reg;$('confirmField').hidden=!reg;if(!reg){$('profilePhotoInput').value='';clearPhotoPreview()}$('authSubmit').textContent=reg?'Crear cuenta':'Iniciar sesión';$('authForm').dataset.mode=reg?'register':'login';$('password').autocomplete=reg?'new-password':'current-password';window.TaskFlowGooey?.go(reg?1:0);authMsg('')}
@@ -3380,33 +3420,27 @@ function ensureSessionReady(user){
   const email=clean($('email').value).toLowerCase(),pass=$('password').value||'';
   if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){authMsg('Ingresa un correo válido.','error');return}
   if(pass.length<8){authMsg('La contraseña debe tener al menos 8 caracteres.','error');return}
-  let name='',company='',profilePhotoFile=null;
+  let name='',company='',profilePhotoFile=null,preparedProfilePhoto='';
   if(mode==='register'){
    name=clean($('fullName').value);company=clean($('companyName').value);
    if(!name||!company){authMsg('Completa el nombre y la empresa.','error');return}
    profilePhotoFile=$('profilePhotoInput').files?.[0]||null;
-   try{await validatePhotoPixels(profilePhotoFile)}catch(err){authMsg(err.message,'error');return}
+   try{preparedProfilePhoto=await optimizeProfilePhoto(profilePhotoFile)}catch(err){authMsg(err.message,'error');return}
    if(pass!==$('confirmPassword').value){authMsg('Las contraseñas no coinciden.','error');return}
   }
   if(!fbAuth||!fbDb){authMsg('No fue posible conectar con el servicio de cuentas. Verifica la conexión e inténtalo nuevamente.','error');return}
   const submit=$('authSubmit'),initialSubmitText=submit.textContent;submit.disabled=true;submit.textContent=mode==='login'?'Verificando acceso…':'Creando cuenta…';
-  let resolveGate=null,created=false,createdAccount=null,createdPhotoPath='';
+  let resolveGate=null,created=false,createdAccount=null,commercialSaved=false;
   if(mode==='register')registrationGate=new Promise(resolve=>{resolveGate=resolve});
   try{
    if(mode==='register'){
     const cred=await fbAuth.createUserWithEmailAndPassword(email,pass);
     created=true;createdAccount=cred.user;
-    const photo=await uploadAccountPhoto(cred.user.uid,profilePhotoFile);
-    createdPhotoPath=photo.photoStoragePath;
-    await cred.user.updateProfile({displayName:name,photoURL:photo.photoURL});
-    await businessRef(cred.user.uid).set({
-     ownerUid:cred.user.uid,ownerName:name,ownerEmail:email,businessName:company,
-     profilePhotoURL:photo.photoURL,photoStoragePath:photo.photoStoragePath,
-     country:'GT',accountStatus:'active',
-     createdAt:firebase.firestore.FieldValue.serverTimestamp(),
-     updatedAt:firebase.firestore.FieldValue.serverTimestamp()
-    },{merge:true});
-    syncCommercialAccount();
+    await saveCommercialPhoto(cred.user.uid,preparedProfilePhoto,{ownerUid:cred.user.uid,ownerName:name,ownerEmail:email,businessName:company,country:'GT',accountStatus:'active'});
+    commercialSaved=true;
+    try{await withDeadline(cred.user.updateProfile({displayName:name}),8000,'Nombre de cuenta pendiente.')}catch(e){console.warn('Nombre de autenticación pendiente:',e?.message)}
+    
+syncCommercialAccount();
     clearPhotoPreview();$('profilePhotoInput').value='';
     authMsg('Cuenta comercial creada correctamente.','success');
    }else{
@@ -3417,7 +3451,7 @@ function ensureSessionReady(user){
      await ensureSessionReady(credential.user||fbAuth.currentUser);
    }
   }catch(err){
-   if(mode==='register'&&created){
+   if(mode==='register'&&created&&!commercialSaved){
     // No conservar una cuenta recién creada cuando la foto requerida o el
     // registro empresarial no se pudieron completar.
     let rolledBack=false;
@@ -3834,7 +3868,7 @@ function enterApp(){
  $('authView').hidden=true;$('appView').hidden=false;$('topCompany').textContent=currentUser.company;$('accountName').textContent=currentUser.name;$('accountEmail').textContent=currentUser.email;$('accountInitials').textContent=initials(currentUser.name,currentUser.email);renderBusinessAvatar();loadCampaigns();void loadCommercialStatus(true);animateApp()
 }
 async function logout(){
- if(mediaEditorBusy()||mediaUnsaved){toast('Guarda los archivos pendientes antes de cerrar sesión.');return}
+ if(mediaEditorBusy()||mediaUnsaved||profilePhotoBusy){toast('Guarda los archivos pendientes antes de cerrar sesión.');return}
  if(!fbAuth)return;
  try{
   await fbAuth.signOut();
@@ -3871,7 +3905,7 @@ async function handleAuthState(user){
  if(!isCurrent())return;
  if(business?.accountStatus==='suspended'){authMsg('Esta cuenta comercial está suspendida.','error');await fbAuth.signOut();return}
  isAdsAdmin=admin;
- currentUser={id:user.uid,uid:user.uid,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',photoStoragePath:business?.photoStoragePath||''};
+ currentUser={id:user.uid,uid:user.uid,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',profilePhotoData:safeProfilePhotoData(business?.profilePhotoData),photoStoragePath:business?.photoStoragePath||''};
  syncCommercialAccount();
  enterApp();
  if(isAdsAdmin){startAutoApprovalLoop();void autoApproveQueuedCampaigns(true);void loadAdminReview();void recoverAdministrativeDelivery()}
