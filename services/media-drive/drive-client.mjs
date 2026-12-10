@@ -16,7 +16,7 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
  let access='',expires=0,pending=null,resolvedFolderId=null;
  async function call(url,options={},ms=20000){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),ms);
-  try{return await request(url,{...options,redirect:'error',signal:ctrl.signal})}finally{clearTimeout(timer)}
+  try{return await request(url,{...options,redirect:options.redirect||'error',signal:ctrl.signal})}finally{clearTimeout(timer)}
  }
  async function token(){
   if(access&&now()<expires)return access;
@@ -82,12 +82,12 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
  }
  async function status(session,total){
   if(!Number.isSafeInteger(total)||total<1||total>MAX)fail('INVALID_ASSET');
-  const r=await call(safeSession(session),{method:'PUT',headers:{'Content-Length':'0','Content-Range':'bytes */'+total},body:new Uint8Array()},30000);
+  const r=await call(safeSession(session),{method:'PUT',redirect:'manual',headers:{'Content-Length':'0','Content-Range':'bytes */'+total},body:new Uint8Array()},30000);
   return progress(r,total);
  }
  async function chunk(session,bytes,start,total){
   if(!(bytes instanceof Uint8Array)||!Number.isSafeInteger(start)||!Number.isSafeInteger(total)||start<0||total<1||total>MAX||bytes.length<1||bytes.length>8*1024*1024||start+bytes.length>total||(start+bytes.length<total&&bytes.length%UNIT!==0)||start%UNIT!==0)fail('INVALID_CHUNK');
-  const r=await call(safeSession(session),{method:'PUT',headers:{'Content-Length':String(bytes.length),'Content-Range':'bytes '+start+'-'+(start+bytes.length-1)+'/'+total},body:bytes},90000);
+  const r=await call(safeSession(session),{method:'PUT',redirect:'manual',headers:{'Content-Length':String(bytes.length),'Content-Range':'bytes '+start+'-'+(start+bytes.length-1)+'/'+total},body:bytes},90000);
   return progress(r,total);
  }
  async function verify(id,c,a){

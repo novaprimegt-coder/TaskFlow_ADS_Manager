@@ -104,6 +104,8 @@ Deno.serve(async req=>{
  return reply(200,snapshot(next));
  }catch(e){
  const code=e instanceof Error?e.message:'UNKNOWN';
+ const safe=/^(?:DRIVE_[A-Z_]+|INVALID_[A-Z_]+|STORE_NOT_READY|ARCHIVE_UNAVAILABLE|BAD_INPUT|NO_SESSION|FORBIDDEN|NOT_FOUND|UPLOAD_LIMIT|BUSY|NOT_READY)$/.test(code)?code:'TRANSPORT_ERROR';
+ console.warn('TaskFlow ADS archive failure:',safe);
  const statuses={NO_SESSION:401,FORBIDDEN:403,NOT_FOUND:404,BAD_INPUT:400,INVALID_MEDIA:415,UPLOAD_LIMIT:429,BUSY:409,NOT_READY:409};
  return reply(statuses[code]||503,{ok:false,code:statuses[code]?code:'ARCHIVE_UNAVAILABLE'});
  }
