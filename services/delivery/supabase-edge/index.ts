@@ -575,17 +575,14 @@ async function verifiedMetrics(req,db){
   .select("campaign_id,owner_uid,requested_impressions,impression_goal,goal_delivered,goal_approved_at,goal_suspended,is_eligible,end_date")
   .in("campaign_id",authorized);
  if(targetError)throw Error("METRICS_FAILED");
- const creditResult=await db.from("taskflow_ads_delivery_credits")
-  .select("campaign_id,reason,amount_cents").in("campaign_id",authorized);
+ // Agregar en SQL: evita que el límite de filas del Data API oculte créditos.
+ const creditResult=await db.rpc("taskflow_ads_delivery_credit_metrics",{p_ids:authorized});
  if(creditResult.error)throw Error("METRICS_FAILED");
- const credits=Object.create(null);
- for(const credit of creditResult.data||[]){
-  const id=credit.campaign_id;
-  if(!credits[id])credits[id]={totalCents:0,zeroDays:0,goalShortfallCents:0};
-  credits[id].totalCents+=Number(credit.amount_cents)||0;
-  if(credit.reason==="zero_impression_day")credits[id].zeroDays++;
-  if(credit.reason==="authorized_goal_shortfall")credits[id].goalShortfallCents+=Number(credit.amount_cents)||0;
- }
+ const credits=Object.fromEntries((creditResult.data||[]).map(row=>[
+  row.campaign_id,{totalCents:Number(row.total_cents)||0,
+   zeroDays:Number(row.zero_days)||0,
+   goalShortfallCents:Number(row.goal_shortfall_cents)||0}
+ ]));
  const [goals,keys]=await Promise.all([
   db.rpc("taskflow_ads_goal_metrics",{p_ids:authorized,p_since:new Date(Date.now()-30*86400000).toISOString()}),
   db.from("taskflow_ads_conversion_keys").select("campaign_id").in("campaign_id",authorized)
