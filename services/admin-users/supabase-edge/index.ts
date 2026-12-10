@@ -1,0 +1,87 @@
+// Registro administrativo de cuentas TaskFlow. Independiente de la personalización publicitaria.
+// Firebase ID tokens verificados, RLS sin acceso público, lectura admin solamente.
+import {createClient} from "npm:@supabase/supabase-js@2.57.0";
+import {createRemoteJWKSet,jwtVerify} from "npm:jose@6.1.0";
+const PROJECT="taskflow-b0ece";
+const ALLOWED_ORIGIN="https://novaprimegt-coder.github.io";
+const JWKS=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
+const UID=/^[A-Za-z0-9_-]{3,128}$/;
+const TABLE="taskflow_admin_registered_users";
+function response(req,status,data){
+ const headers=new Headers({"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"});
+ if(req.headers.get("origin")===ALLOWED_ORIGIN)headers.set("Access-Control-Allow-Origin",ALLOWED_ORIGIN);
+ return new Response(JSON.stringify(data),{status,headers});
+}
+function serviceKey(){
+ let key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
+ try{const keys=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}");
+  key=keys.default||keys.service_role||key;
+ }catch(_){}
+ return key;
+}
+function database(){
+ const url=Deno.env.get("SUPABASE_URL")||"",key=serviceKey();
+ if(!url||!key)throw Error("STORE_UNAVAILABLE");
+ return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+}
+async function identity(req){
+ const bearer=(req.headers.get("authorization")||"").match(/^Bearer ([^\s]+)$/);
+ if(!bearer)throw Error("NO_SESSION");
+ let payload;
+ try{({payload}=await jwtVerify(bearer[1],JWKS,{
+  algorithms:["RS256"],audience:PROJECT,issuer:"https://securetoken.google.com/"+PROJECT
+ }));}catch(_){throw Error("NO_SESSION")}
+ const uid=String(payload?.sub||"");
+ if(!UID.test(uid))throw Error("NO_SESSION");
+ const email=typeof payload.email==="string"?payload.email.trim().slice(0,254):"";
+ const name=typeof payload.name==="string"?payload.name.trim().slice(0,120):"";
+ return {uid,email,name,emailVerified:payload.email_verified===true,admin:payload.taskflowAdsAdmin===true};
+}
+async function sync(db,account){
+ const {error}=await db.rpc("taskflow_admin_registered_user_sync",{
+  p_uid:account.uid,p_email:account.email,p_name:account.name,p_email_verified:account.emailVerified
+ });
+ if(error)throw Error("SYNC_FAILED");
+ return {ok:true,accountSynced:true};
+}
+async function removeMe(db,account){
+ const {error}=await db.from(TABLE).delete().eq("uid",account.uid);
+ if(error)throw Error("DELETE_FAILED");
+ return {ok:true};
+}
+async function adminUsers(db,account,req){
+ if(!account.admin)throw Error("NO_ACCESS");
+ const raw=new URL(req.url).searchParams.get("page")||"0";
+ if(!/^(0|[1-9][0-9]{0,5})$/.test(raw))throw Error("BAD_INPUT");
+ const page=Number(raw),size=30,offset=page*size;
+ const {data,error,count}=await db.from(TABLE)
+  .select("uid,email,display_name,email_verified,first_synced_at,last_seen_at",{count:"exact"})
+  .order("last_seen_at",{ascending:false}).order("uid",{ascending:true})
+  .range(offset,offset+size-1);
+ if(error)throw Error("LIST_FAILED");
+ return {ok:true,source:"firebase_verified_account_sync",historicalComplete:false,
+  totalSynced:count??0,page,pageSize:size,hasMore:offset+(data?.length||0)<(count??0),users:data||[]};
+}
+Deno.serve(async req=>{
+ const origin=req.headers.get("origin");
+ if(origin&&origin!==ALLOWED_ORIGIN)return response(req,403,{error:"ORIGIN_DENIED"});
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{
+  "Access-Control-Allow-Origin":ALLOWED_ORIGIN,"Access-Control-Allow-Methods":"GET,POST,OPTIONS",
+  "Access-Control-Allow-Headers":"Authorization,Content-Type","Cache-Control":"no-store","Vary":"Origin"
+ }});
+ if(!["GET","POST"].includes(req.method))return response(req,405,{error:"METHOD_NOT_ALLOWED"});
+ try{
+  const user=await identity(req);
+  const path=new URL(req.url).pathname.replace(/\/+$/,"");
+  if(req.method==="POST"&&path.endsWith("/sync"))return response(req,200,await sync(database(),user));
+  if(req.method==="POST"&&path.endsWith("/remove-me"))return response(req,200,await removeMe(database(),user));
+  if(req.method==="GET"&&path.endsWith("/admin/users"))return response(req,200,await adminUsers(database(),user,req));
+  return response(req,404,{error:"NOT_FOUND"});
+ }catch(err){
+  const reason=String(err?.message||"");
+  const status=reason==="NO_SESSION"?401:reason==="NO_ACCESS"?403:reason==="BAD_INPUT"?400:503;
+  console.warn("TaskFlow registered accounts:",reason);
+  return response(req,status,{error:status===401?"SESSION_REQUIRED":status===403?"ADMIN_ONLY":
+   status===400?"INVALID_REQUEST":"SERVICE_UNAVAILABLE"});
+ }
+});
