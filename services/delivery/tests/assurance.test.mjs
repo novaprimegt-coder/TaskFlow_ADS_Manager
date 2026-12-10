@@ -7,6 +7,8 @@ const server=readFileSync(new URL("../supabase-edge/index.ts",import.meta.url),"
 const migration=readFileSync(new URL("../credits_v12.sql",import.meta.url),"utf8");
 const modules=readFileSync(new URL("../../../ads-manager-modules.js",import.meta.url),"utf8");
 const wallet=readFileSync(new URL("../../../ads-paypal-wallet.js",import.meta.url),"utf8");
+const interfaceHTML=readFileSync(new URL("../../../index.html",import.meta.url),"utf8");
+const viewability=readFileSync(new URL("../viewability_v12.sql",import.meta.url),"utf8");
 function implementation(){
  const sandbox={
   URL,Response,Request,Headers,AbortController,TextEncoder,TextDecoder,Date,
@@ -79,4 +81,23 @@ test("El anunciante ve las impresiones y el crédito sin inventar precios",()=>{
  assert.match(wallet,/Crédito por publicidad no entregada/);
  assert.match(wallet,/delivery_credit/);
  assert.doesNotMatch(migration,/100 impresiones por 1 d[oó]lar|cpm_fixed|Math\.random/);
+});
+
+test("No hay falsos conteos instantáneos: un segundo de exposición en servidor",()=>{
+ assert.match(viewability,/selected_at>now\(\)-interval '1 second'/);
+ assert.match(viewability,/RETURN 'not_viewable'/);
+ assert.match(viewability,/RETURN 'duplicate'/);
+ assert.match(viewability,/goal_delivered/);
+ assert.match(viewability,/REVOKE ALL ON FUNCTION public\.taskflow_ads_confirm_creative_selection/);
+});
+test("Una sola pantalla reúne edad, lugar e intereses y elimina radios no disponibles",()=>{
+ assert.match(interfaceHTML,/id="ageMin"/);
+ assert.match(interfaceHTML,/id="ageMax"/);
+ assert.match(interfaceHTML,/id="country"/);
+ assert.match(interfaceHTML,/id="region"/);
+ assert.match(interfaceHTML,/id="tfAdsInterestChoices"/);
+ assert.match(interfaceHTML,/no se atribuye una coincidencia/);
+ assert.match(interfaceHTML,/value="10" disabled>10 km · no disponible/);
+ assert.match(interfaceHTML,/id="budgetAmount" min="1" step="0\.01" type="number" value="10"/);
+ assert.match(interfaceHTML,/valor inicial de Q10 es solo una sugerencia/);
 });
