@@ -1,0 +1,64 @@
+name: TaskFlow ADS V12 - targeting and delivery assurance
+on:
+  push:
+    branches:
+      - refactor/ads-targeting-delivery-assurance-v12-20261209
+      - main
+    paths:
+      - "services/delivery/**"
+      - "ads-manager-modules.js"
+      - "ads-paypal-wallet.js"
+      - ".github/workflows/ads-delivery-assurance-v12.yml"
+  pull_request:
+    paths:
+      - "services/delivery/**"
+      - "ads-manager-modules.js"
+      - "ads-paypal-wallet.js"
+      - ".github/workflows/ads-delivery-assurance-v12.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audience-and-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Targeting and financial privacy checks
+        run: node --test services/delivery/tests/assurance.test.mjs
+  billing-credit-sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test no-charge-no-impression, shortfalls, no duplicates, RLS
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql -v ON_ERROR_STOP=1 -f services/delivery/tests/bootstrap.sql
+          psql -v ON_ERROR_STOP=1 -f services/delivery/credits_v12.sql
+          psql -v ON_ERROR_STOP=1 -f services/delivery/credits_v12.sql
+          psql -v ON_ERROR_STOP=1 -f services/delivery/tests/assertions.sql
