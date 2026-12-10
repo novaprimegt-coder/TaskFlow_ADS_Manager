@@ -74,3 +74,37 @@ BEGIN
  THEN RAISE EXCEPTION 'Credits exposed to unprivileged API roles';END IF;
  RAISE NOTICE 'ADS V12 credits: 2 valid grants, 0 duplicates, 0 unjustified refunds, RLS secured';
 END $test$;
+
+-- VIEWABILITY_SERVER_V12: no aceptar impresiones antes de un segundo real.
+DO $viewability$
+DECLARE
+ id uuid; result text;
+BEGIN
+ INSERT INTO public.taskflow_ads_delivery_campaigns(campaign_id,owner_uid)
+ VALUES('viewable_qa','owner_qa');
+ INSERT INTO public.taskflow_ads_delivery_selections
+ (campaign_id,session_hash,creative_id,slot,selected_at)
+ VALUES('viewable_qa',repeat('a',64),'creative_qa','qa_slot',now())
+ RETURNING selection_token INTO id;
+ result:=public.taskflow_ads_confirm_creative_selection(
+  id,repeat('a',64),'viewable_qa','creative_qa','qa_slot','impression');
+ IF result<>'not_viewable' THEN RAISE EXCEPTION 'Instant impression incorrectly accepted: %',result;END IF;
+ IF EXISTS(SELECT 1 FROM public.taskflow_ads_delivery_selections
+   WHERE selection_token=id AND impression_at IS NOT NULL)
+ THEN RAISE EXCEPTION 'Unviewable impression was stored';END IF;
+ UPDATE public.taskflow_ads_delivery_selections
+ SET selected_at=now()-interval '2 seconds' WHERE selection_token=id;
+ result:=public.taskflow_ads_confirm_creative_selection(
+  id,repeat('a',64),'viewable_qa','creative_qa','qa_slot','impression');
+ IF result<>'recorded' THEN RAISE EXCEPTION 'Viewable impression not recorded: %',result;END IF;
+ result:=public.taskflow_ads_confirm_creative_selection(
+  id,repeat('a',64),'viewable_qa','creative_qa','qa_slot','impression');
+ IF result<>'duplicate' THEN RAISE EXCEPTION 'Duplicate impression counted: %',result;END IF;
+ result:=public.taskflow_ads_confirm_creative_selection(
+  id,repeat('b',64),'viewable_qa','creative_qa','qa_slot','impression');
+ IF result<>'invalid' THEN RAISE EXCEPTION 'Session hash mismatch accepted: %',result;END IF;
+ IF (SELECT count(*) FROM public.taskflow_ads_delivery_selections
+  WHERE campaign_id='viewable_qa' AND impression_at IS NOT NULL)<>1
+ THEN RAISE EXCEPTION 'Incorrect verified impression total';END IF;
+ RAISE NOTICE 'ADS V12: 1s viewability, unique impression, session integrity confirmed';
+END $viewability$;
