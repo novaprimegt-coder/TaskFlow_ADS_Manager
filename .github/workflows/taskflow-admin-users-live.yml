@@ -1,0 +1,25 @@
+name: TaskFlow ADS registry real Firebase acceptance
+on:
+  push:
+    branches:
+      - feat/taskflow-admin-registered-users-20261209
+    paths:
+      - 'services/admin-users/tests/live-firebase-registry.mjs'
+      - '.github/workflows/taskflow-admin-users-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: taskflow-admin-users-e2e
+  cancel-in-progress: false
+jobs:
+  firebase-registered-user:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify signed Firebase account sync, access isolation and delete
+        run: node services/admin-users/tests/live-firebase-registry.mjs
