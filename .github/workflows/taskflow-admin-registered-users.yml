@@ -1,0 +1,62 @@
+name: TaskFlow ADS registered users security
+on:
+  pull_request:
+    paths:
+      - 'services/admin-users/**'
+      - 'taskflow-ads-admin-users-v1.js'
+      - 'index.html'
+      - '.github/workflows/taskflow-admin-registered-users.yml'
+  push:
+    branches:
+      - feat/taskflow-admin-registered-users-20261209
+      - main
+    paths:
+      - 'services/admin-users/**'
+      - 'taskflow-ads-admin-users-v1.js'
+      - 'index.html'
+      - '.github/workflows/taskflow-admin-registered-users.yml'
+permissions:
+  contents: read
+jobs:
+  server-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/admin-users/tests/registry.test.mjs
+  postgres-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify registry migration and ownership in PostgreSQL
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;"
+          psql -v ON_ERROR_STOP=1 -f services/admin-users/registry_v1.sql
+          psql -v ON_ERROR_STOP=1 -f services/admin-users/registry_v1.sql
+          psql -v ON_ERROR_STOP=1 -f services/admin-users/tests/check-registry.sql
