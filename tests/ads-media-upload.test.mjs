@@ -38,7 +38,8 @@ test("persistencia y recuperación: copia local, ID estable, borrador remoto sin
  assert.match(html,/await confirmCreativeForLaunch\(id,a,a\.placement,objective\)/);
  assert.doesNotMatch(html,/if\(remoteSaved&&!pending\)void clearDraftMedia\(id\)/);
  assert.match(html,/!a\.pendingMediaLocal&&creativeFitsPlacement/);
- assert.match(html,/if\(a\.src&&a\.mediaMeta&&!a\.pendingMediaLocal\)continue/);
+ assert.match(html,/await restoreDraftMedia\(c\.id,ads\)/);
+ assert.match(html,/await confirmCreativeForLaunch\(c\.id,a,a\.placement\|\|c\.placement,c\.objective\)/);
  assert.match(html,/function requestCloseMediaEditor/);
  assert.match(html,/El creativo anterior se conserva/);
 });
