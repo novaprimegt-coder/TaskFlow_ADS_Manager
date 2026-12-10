@@ -4103,7 +4103,7 @@ function renderModule(name){const root=$('moduleContent');if(!root)return;if(win
   +'<div class="tf-ads-admin-intro"><div class="tf-ads-admin-topline"><span class="tf-ads-admin-kicker">TaskFlow ADS · Administración</span><span class="tf-ads-admin-status">Administrador autorizado</span></div><h3>Centro de aprobación</h3><p>Revisa las campañas de los anunciantes y autoriza su publicación en TaskFlow.</p></div>'
   +'<div class="tf-ads-admin-review tf-ads-code-lookup"><div class="tf-ads-admin-review-head"><div><h3>Buscar anuncio por código</h3><p>Escribe los seis dígitos visibles en el anuncio reportado.</p></div></div><form id="tfAdsReportCodeForm" class="tf-ads-code-form"><input id="tfAdsReportCodeInput" type="text" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="000000" aria-label="Código del anuncio"><button type="submit" class="tf-ads-admin-refresh">Buscar</button></form><p id="tfAdsReportCodeResult" class="tf-ads-report-result" aria-live="polite"></p></div>'
   +'<div class="tf-ads-admin-stats"><article class="tf-ads-admin-stat"><span>Pendientes</span><strong id="adminPendingCount">—</strong><small>Por revisar</small></article><article class="tf-ads-admin-stat"><span>Aprobadas</span><strong id="adminApprovedCount">—</strong><small>Revisadas</small></article><article class="tf-ads-admin-stat"><span>Rechazadas</span><strong id="adminRejectedCount">—</strong><small>Revisadas</small></article><article class="tf-ads-admin-stat"><span>Campañas</span><strong id="adminCampaignTotal">—</strong><small>Total registradas</small></article></div>'
-  +'<div class="tf-ads-admin-review"><div class="tf-ads-admin-review-head"><div><h3>Campañas pendientes de aprobación</h3><p>Solo se muestran solicitudes que necesitan una decisión.</p></div><button type="button" class="tf-ads-admin-refresh" id="adminReviewRefresh"><svg class="tf-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Actualizar</button></div><div id="adminReviewList" class="tf-ads-admin-feedback" role="status" aria-live="polite">Consultando campañas...</div></div><div class="tf-ads-admin-review tf-ads-admin-goal-review"><div class="tf-ads-admin-review-head"><div><h3>Solicitudes de impresiones verificadas</h3><p>La autorización exige historial comprobado. No supone ventas ni garantiza tráfico futuro.</p></div></div><div id="adminImpressionList" class="tf-ads-admin-feedback" role="status" aria-live="polite">Consultando solicitudes...</div></div></section>';
+  +'<div class="tf-ads-admin-review"><div class="tf-ads-admin-review-head"><div><h3>Campañas pendientes de aprobación</h3><p>Solo se muestran solicitudes que necesitan una decisión.</p></div><button type="button" class="tf-ads-admin-refresh" id="adminReviewRefresh"><svg class="tf-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Actualizar</button></div><div id="adminReviewList" class="tf-ads-admin-feedback" role="status" aria-live="polite">Consultando campañas...</div></div><div class="tf-ads-admin-review tf-ads-admin-goal-review"><div class="tf-ads-admin-review-head"><div><h3>Solicitudes de impresiones verificadas</h3><p>La autorización exige historial comprobado. No supone ventas ni garantiza tráfico futuro.</p></div></div><div id="adminImpressionList" class="tf-ads-admin-feedback" role="status" aria-live="polite">Consultando solicitudes...</div></div><div id="tfRegisteredUsersPanel" class="tf-ads-admin-review" aria-label="Usuarios de TaskFlow"><p class="tf-ads-admin-feedback">Cargando cuentas verificadas…</p></div></section>';
    $('adminReviewRefresh').addEventListener('click',()=>{void loadAdminReview()});
    $('tfAdsReportCodeForm')?.addEventListener('submit',async event=>{
     event.preventDefault();
@@ -4138,6 +4138,20 @@ function renderModule(name){const root=$('moduleContent');if(!root)return;if(win
     finally{clearTimeout(stop);button.disabled=false}
    });
    watchAdminReview();
+   const registeredAdminUid=currentUser?.id;
+   void import('./taskflow-ads-admin-users-v1.js?registry=20261209-v1').then(module=>{
+    if(!isAdsAdmin||!currentUser||fbAuth?.currentUser?.uid!==registeredAdminUid)return;
+    const panel=$('tfRegisteredUsersPanel');
+    if(!panel||!panel.isConnected)return;
+    module.mount(panel,async()=>{
+     const admin=fbAuth?.currentUser;
+     if(!admin||admin.uid!==registeredAdminUid||!isAdsAdmin||!await getAdminClaim(admin))return null;
+     return admin.getIdToken(true);
+    });
+   }).catch(()=>{
+    const panel=$('tfRegisteredUsersPanel');
+    if(panel)panel.textContent='No se pudo cargar el panel de cuentas. Actualiza la página.';
+   });
  }else root.innerHTML='';
 }
 
