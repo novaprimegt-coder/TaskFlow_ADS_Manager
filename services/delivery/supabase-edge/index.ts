@@ -446,7 +446,7 @@ async function choose(req,db){
   .select("campaign_id,placement,country,region,city,neighborhood,age_min,age_max,start_date,end_date,budget_cents,budget_type,delivery_strategy,frequency_cap,budget_distribution,ab_test,creative_ids,is_eligible,objective,impression_goal,goal_delivered,goal_suspended,billing_state,billing_trial_expires_at,billing_last_checked_at")
   .eq("is_eligible",true).eq("placement",placement).in("country",geoFilter).limit(180);
  if(error)throw Error("SELECT_FAILED");
- // V177: la zona es aproximada y proviene de los encabezados de red si están disponibles y existe consentimiento.
+ // La zona procede únicamente de la declaración consentida del usuario.
  let pool=(rows||[]).filter(c=>{
   if(c.billing_state==="trial"&&(!c.billing_trial_expires_at||Date.parse(c.billing_trial_expires_at)<=Date.now()))return false;
   if(c.billing_state==="paid"){
@@ -619,6 +619,12 @@ async function verifiedMetrics(req,db){
 }
 
 
+// Broad historical inventory cannot prove delivery for narrow or interest-targeted audiences.
+function hasUnprovenGoalTargeting(c){
+ return (Number(c.radius)||0)!==0||(Number(c.ageMin)||18)!==18||(Number(c.ageMax)||65)!==65||
+  !!String(c.region||'').trim()||!!String(c.city||'').trim()||!!String(c.neighborhood||'').trim()||
+  (c.interestTopics!=null&&(!Array.isArray(c.interestTopics)||c.interestTopics.length>0));
+}
 // Capacity authorization is restricted to verified ADS administrators.
 // Authorization enables a capped delivery target, not a fabricated past result.
 async function authorizeImpressions(req,db){
@@ -632,11 +638,12 @@ async function authorizeImpressions(req,db){
   return {ok:false,reason:"CAMPAIGN_NOT_APPROVED"};
  // The application cannot verify precise age or distance. Never authorize
  // contracted targets against unsupported radius/age assertions.
- if((Number(owner.radius)||0)!==0||(Number(owner.ageMin)||18)!==18||(Number(owner.ageMax)||65)!==65)
+ if(hasUnprovenGoalTargeting(owner))
   return {ok:false,reason:"AUDIENCE_NOT_PROVEN"};
  const pub=await firestore("adsPublicCampaigns/"+encodeURIComponent(id));
  if(!eligibleOnPublic(pub,id,String(owner.placement||"")))
   return {ok:false,reason:"CAMPAIGN_NOT_PUBLISHED"};
+  if(hasUnprovenGoalTargeting(pub))return {ok:false,reason:"AUDIENCE_NOT_PROVEN"};
  // The SQL procedure serializes approvals competing for the same placement,
  // requires seven days of confirmed events, and rejects unsupported targeting.
  const {data:status,error}=await db.rpc("taskflow_ads_authorize_impression_goal",

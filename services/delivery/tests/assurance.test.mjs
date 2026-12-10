@@ -18,7 +18,7 @@ function implementation(){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}}
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -97,7 +97,38 @@ test("Una sola pantalla reúne edad, lugar e intereses y elimina radios no dispo
  assert.match(interfaceHTML,/id="region"/);
  assert.match(interfaceHTML,/id="tfAdsInterestChoices"/);
  assert.match(interfaceHTML,/no se atribuye una coincidencia/);
- assert.match(interfaceHTML,/value="10" disabled>10 km · no disponible/);
+ assert.match(interfaceHTML,/id="tfAdsLegacyRadius" hidden/);
+ assert.doesNotMatch(interfaceHTML,/value="10" disabled>10 km · no disponible/);
  assert.match(interfaceHTML,/id="budgetAmount" min="1" step="0\.01" type="number" value="10"/);
  assert.match(interfaceHTML,/valor inicial de Q10 es solo una sugerencia/);
+});
+
+test("El presupuesto inicial real coincide con Q10 y las campañas antiguas conservan su importe",()=>{
+ assert.match(interfaceHTML,/\$\('budgetAmount'\)\.value=\$\('budgetAmount'\)\.defaultValue/);
+ assert.doesNotMatch(interfaceHTML,/\$\('budgetAmount'\)\.value=75/);
+ assert.match(interfaceHTML,/\$\('budgetAmount'\)\.value=String\(c\.budget\|\|0\)/);
+});
+test("Los radios desaparecen para campañas nuevas sin cambiar automáticamente los antiguos",()=>{
+ const field={hidden:false,style:{}};
+ const select={options:[],value:"",replaceChildren(...options){this.options=options},add(option){this.options.push(option)}};
+ const sandbox={$:id=>id==="radius"?select:field,Option:class {constructor(text,value){this.text=text;this.value=value}}};
+ const source=interfaceHTML.match(/function setLegacyCampaignRadius\(value\)\{[\s\S]*?\n\}/)[0];
+ runInNewContext(source+";setLegacyCampaignRadius(0);",sandbox);
+ assert.equal(field.hidden,true);assert.equal(select.value,"0");assert.equal(select.options.length,1);
+ runInNewContext("setLegacyCampaignRadius(25);",sandbox);
+ assert.equal(field.hidden,false);assert.equal(select.value,"25");assert.equal(select.options.length,2);
+ assert.equal(select.options[1].value,"25");
+ runInNewContext("setLegacyCampaignRadius(0);",sandbox);
+ assert.equal(field.hidden,true);assert.equal(select.options.length,1);
+ assert.match(interfaceHTML,/setLegacyCampaignRadius\(c\.radius\)/);
+ assert.match(interfaceHTML,/setLegacyCampaignRadius\(0\);setCampaignInterests/);
+});
+test("No contratar impresiones con inventario de otra audiencia",()=>{
+ const {hasUnprovenGoalTargeting:unproven}=implementation();
+ const broad={ageMin:18,ageMax:65,radius:0,country:"GT",interestTopics:[]};
+ assert.equal(unproven(broad),false);
+ for(const change of [{ageMin:25},{ageMax:50},{radius:10},{region:"Huehuetenango"},{city:"Aguacatán"},{neighborhood:"Centro"},{interestTopics:["technology"]},{interestTopics:"technology"}])
+  assert.equal(unproven({...broad,...change}),true,JSON.stringify(change));
+ assert.match(server,/if\(hasUnprovenGoalTargeting\(owner\)\)/);
+ assert.match(server,/if\(hasUnprovenGoalTargeting\(pub\)\)/);
 });
