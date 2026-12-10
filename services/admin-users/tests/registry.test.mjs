@@ -140,7 +140,7 @@ test("El panel administrativo requiere permiso firmado y no expone vistas a anun
  assert.match(adminUi,/cuentas registradas/);
  assert.match(adminUi,/Cuenta histórica de Firebase/);
  assert.match(adminUi,/!user\.last_seen_at/);
- assert.match(index,/registry=20261209-historical-v2/);
+ assert.match(centralUI,/registry=20261209-historical-v2/);
  assert.match(sql,/ALTER COLUMN last_seen_at DROP NOT NULL/);
  assert.doesNotMatch(adminUi,/innerHTML\s*=/);
 });
