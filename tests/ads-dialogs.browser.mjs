@@ -60,5 +60,26 @@ try{
   for(let i=1;i<rects.length;i++)assert.ok(rects[i].top-rects[i-1].bottom>=12,'No adjacent section overlap at '+width);
   assert.ok((await page.locator('.tf-ads-ab-test-field').boundingBox()).width>0);
  }
- console.log('Mobile select, confirmations and budget-section spacing verified.');
+ const fieldset=html.match(/<fieldset class="tf-ads-interest-fieldset">[\s\S]*?<\/fieldset>/)[0];
+ await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><div id="campaignModal"><form id="campaignForm">'+fieldset+'</form></div>');
+ await page.addStyleTag({content:embedded});await page.addStyleTag({path:path('ads-visual-consistency-v20261119.css')});
+ const source=html.slice(html.indexOf('function normalizeInterests('),html.indexOf('const GEO_INVENTORY_URL='));
+ await page.addScriptTag({content:"const $=id=>document.getElementById(id),qa=s=>[...document.querySelectorAll(s)],TF_AD_INTERESTS={technology:'Tecnología',food:'Comida'},TF_AD_DELIVERY_TOPICS=new Set(['technology','food']);let editingId='cmp_qa',currentUser={id:'qa'},mediaUnsaved=false;const mediaEditorBusy=()=>false;"+source+";window.TaskFlowADSDialogs={confirm:async()=>window.qaConfirm};document.getElementById('tfAdsAudienceAll').onchange=()=>{if($('tfAdsAudienceAll').checked)void selectGeneralAudience()};document.getElementById('tfAdsAudienceSpecific').onchange=refreshInterestAvailability;setCampaignInterests([]);"});
+ await page.setViewportSize({width:320,height:740});
+ assert.equal(await page.locator('#tfAdsAudienceAll').isChecked(),true);
+ assert.equal(await page.locator('#tfAdsInterestChoices').isVisible(),false);
+ await page.locator('#tfAdsAudienceSpecific').check();
+ assert.equal(await page.locator('#tfAdsInterestChoices').isVisible(),true);
+ await page.locator('#tfAdsInterestChoices input[value=technology]').check();
+ await page.evaluate(()=>window.qaConfirm=false);
+ await page.locator('#tfAdsAudienceAll').check({force:true}).catch(()=>{});
+ await page.waitForFunction(()=>document.getElementById('tfAdsAudienceSpecific').checked);
+ assert.equal(await page.locator('#tfAdsInterestChoices input[value=technology]').isChecked(),true);
+ await page.evaluate(()=>window.qaConfirm=true);
+ await page.locator('#tfAdsAudienceAll').check();
+ await page.waitForFunction(()=>document.getElementById('tfAdsAudienceAll').checked&&document.getElementById('tfAdsInterestChoices').hidden);
+ assert.equal(await page.locator('#tfAdsInterestChoices input:checked').count(),0);
+ const rects=await page.locator('.tf-ads-audience-mode label').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right}}));
+ assert.ok(rects[1].top>=rects[0].bottom+8,'Audience controls remain separated on mobile');
+ console.log('Default general audience, historic choice, confirmation and compact layout verified.');
 }finally{await browser.close()}
