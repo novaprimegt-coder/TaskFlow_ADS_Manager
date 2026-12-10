@@ -108,3 +108,24 @@ BEGIN
  THEN RAISE EXCEPTION 'Incorrect verified impression total';END IF;
  RAISE NOTICE 'ADS V12: 1s viewability, unique impression, session integrity confirmed';
 END $viewability$;
+
+-- Informes exactos de créditos; sin omisiones por paginación.
+DO $metrics$
+DECLARE a record;b record;
+BEGIN
+ SELECT * INTO a FROM public.taskflow_ads_delivery_credit_metrics(
+  ARRAY['zero_day_qa','goal_short_qa','fresh_day_qa']) WHERE campaign_id='zero_day_qa';
+ SELECT * INTO b FROM public.taskflow_ads_delivery_credit_metrics(
+  ARRAY['zero_day_qa','goal_short_qa','fresh_day_qa']) WHERE campaign_id='goal_short_qa';
+ IF a.total_cents<>100 OR a.zero_days<>1 OR a.goal_shortfall_cents<>0
+ THEN RAISE EXCEPTION 'Zero-day metrics incorrect';END IF;
+ IF b.total_cents<>300 OR b.zero_days<>0 OR b.goal_shortfall_cents<>300
+ THEN RAISE EXCEPTION 'Goal metrics incorrect';END IF;
+ IF (SELECT total_cents FROM public.taskflow_ads_delivery_credit_metrics(
+  ARRAY['fresh_day_qa']) LIMIT 1)<>0
+ THEN RAISE EXCEPTION 'Invented credit for new billing day';END IF;
+ IF has_function_privilege('anon','public.taskflow_ads_delivery_credit_metrics(text[])','EXECUTE')
+  OR has_function_privilege('authenticated','public.taskflow_ads_delivery_credit_metrics(text[])','EXECUTE')
+ THEN RAISE EXCEPTION 'Credit totals publicly accessible';END IF;
+ RAISE NOTICE 'ADS V12 credit reports: 100 + 300 cents, scoped and exact';
+END $metrics$;
