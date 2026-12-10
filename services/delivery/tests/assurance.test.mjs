@@ -170,7 +170,7 @@ test("el estado activo distingue aprobación, elegibilidad privada y fechas",()=
  const c={status:"active",approvalStatus:"approved",start:"2026-12-10"};
  const trial={state:"trial",eligible:true,expiresAt:"2099-01-01T00:00:00Z"};
  assert.match(ctx.campaignDeliveryState(c,trial,"2026-12-10"),/^Activa · entrega habilitada/);
- assert.match(ctx.campaignDeliveryState(c,{...trial,eligible:false},"2026-12-10"),/no habilitada/);
+ assert.match(ctx.campaignDeliveryState(c,{...trial,eligible:false},"2026-12-10"),/bloqueada por el servidor/);
  assert.match(ctx.campaignDeliveryState({...c,approvalStatus:"pending"},trial,"2026-12-10"),/pendiente/);
  assert.match(ctx.campaignDeliveryState({...c,start:"2026-12-11"},trial,"2026-12-10"),/Programada/);
  assert.match(ctx.campaignDeliveryState({...c,end:"2026-12-09"},trial,"2026-12-10"),/Finalizada/);

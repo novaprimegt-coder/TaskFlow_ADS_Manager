@@ -2530,7 +2530,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <div class="manager-title-left"><div class="manager-app-icon">TF</div><div><span class="eyebrow">Administrador de anuncios</span><h2>TaskFlow ADS Manager</h2><div class="account-context"><span class="context-dot"></span><span id="managerAccountLabel">Cuenta publicitaria activa</span><b>·</b><span>GTQ</span></div></div></div>
 <div class="manager-title-actions"><span class="manager-scope">Todas las campañas</span><button class="icon-btn manager-icon" id="managerRefresh" title="Actualizar" type="button"><svg class="tf-icon" aria-hidden="true"><use href="#i-refresh"></use></svg></button></div>
 </div>
-<div class="manager-summary-strip"><div><span>Campañas</span><b id="stripCampaigns">0</b></div><div><span>Activas</span><b id="stripActive">0</b></div><div><span>Presupuesto diario</span><b id="stripBudget">Q0.00</b></div><div><span>Aprobadas activas</span><b id="stripPublished">0</b></div></div>
+<div class="manager-summary-strip"><div><span>Campañas</span><b id="stripCampaigns">0</b></div><div><span>Entrega habilitada</span><b id="stripActive">0</b></div><div><span>Presupuesto diario</span><b id="stripBudget">Q0.00</b></div><div><span>Activación solicitada</span><b id="stripPublished">0</b></div></div>
 <div class="entity-tabs" role="tablist"><button class="entity-tab active" data-entity-level="campaigns" type="button"><span class="entity-icon"><svg class="tf-icon" aria-hidden="true"><use href="#i-list"></use></svg></span><div><b>Campañas</b><small id="tabCampaignCount">0 seleccionadas</small></div></button><button class="entity-tab" data-entity-level="adsets" type="button"><span class="entity-icon"><svg class="tf-icon" aria-hidden="true"><use href="#i-target"></use></svg></span><div><b>Conjuntos de anuncios</b><small>Audiencia y distribución</small></div></button><button class="entity-tab" data-entity-level="ads" type="button"><span class="entity-icon"><svg class="tf-icon" aria-hidden="true"><use href="#i-ad"></use></svg></span><div><b>Anuncios</b><small>Creativos y destino</small></div></button></div>
 <div class="manager-actionsbar"><div class="action-group left-actions"><button class="create-green" data-new="" type="button"><svg class="tf-icon" aria-hidden="true"><use href="#i-plus"></use></svg> Crear</button><button class="manager-action" disabled="" id="duplicateBtn" type="button"><svg class="tf-icon" aria-hidden="true"><use href="#i-copy"></use></svg> Duplicar</button><button class="manager-action" disabled="" id="bulkEditBtn" type="button"><svg class="tf-icon" aria-hidden="true"><use href="#i-edit"></use></svg> Editar</button><button class="manager-action" disabled="" id="bulkDeleteBtn" type="button"><svg class="tf-icon" aria-hidden="true"><use href="#i-trash"></use></svg> Eliminar</button></div><div class="action-group right-actions"><button class="manager-action tf-export-action" type="button" id="exportCampaignsBtn" title="Descarga un CSV con los datos reales de las campañas visibles">Exportar CSV</button></div></div>
 <div class="filter-row"><div class="search manager-search"><svg class="tf-icon" aria-hidden="true"><use href="#i-search"></use></svg><input id="search" placeholder="Buscar por nombre, ID o destino"/></div><select class="status-select" id="statusFilter" aria-label="Filtrar por entrega"><option value="all">Entrega: todas</option><option value="draft">Borrador</option><option value="active">Activa</option><option value="paused">Pausada</option></select><select class="status-select" id="approvalFilter" aria-label="Filtrar por aprobación"><option value="all">Aprobación: todas</option><option value="approved">Aprobadas</option><option value="pending">En revisión</option><option value="rejected">Rechazadas</option></select><select class="status-select" id="orderFilter" aria-label="Ordenar campañas"><option value="recent">Más recientes</option><option value="oldest">Más antiguas</option><option value="name">Nombre A–Z</option><option value="budget-desc">Mayor presupuesto</option><option value="budget-asc">Menor presupuesto</option></select><button class="clear-filter" id="clearFilters" type="button">Borrar</button></div>
@@ -2612,7 +2612,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <div class="creative-layout">
 <div>
 <div class="field"><label for="adPlacement">Formato de este anuncio</label><select id="adPlacement"><option value="banner">Banner</option><option value="entry">Inicio / ingreso</option><option value="interaction">Bonificado / interacción</option></select><small class="tf-goal-hint">Puedes repetir un formato o elegir otro para cada anuncio.</small></div><div class="field"><label>Nombre del anuncio</label><input id="adName" maxlength="120" placeholder="Ej. Creativo principal"/></div>
-<div class="field"><label id="destinationLabel" for="destination">Página oficial de la marca</label><input id="destination" maxlength="500" placeholder="https://tuempresa.com" type="url" inputmode="url" aria-describedby="destinationHelp"/><small class="tf-goal-hint" id="destinationHelp">Al pulsar el anuncio, se abrirá la página informativa de la marca en otra pestaña.</small><div class="tf-goal-action" id="goalActionPreview"><span>Acción que verá la audiencia</span><b id="goalActionLabel">Conocer la marca</b></div></div>
+<div class="field"><label id="destinationLabel" for="destination">Enlace de destino (HTTPS)</label><input id="destination" maxlength="500" placeholder="https://tuempresa.com" type="url" inputmode="url" aria-describedby="destinationHelp"/><small class="tf-goal-hint" id="destinationHelp">Al pulsar el anuncio, se abrirá el enlace HTTPS que hayas elegido.</small><div class="tf-goal-action" id="goalActionPreview"><span>Acción que verá la audiencia</span><b id="goalActionLabel">Conocer la marca</b></div></div>
 <div class="field"><label>Archivo publicitario</label>
 <div class="upload-zone" id="uploadZone"><input accept="image/jpeg,image/png,image/webp,image/gif" id="creativeFile" type="file" aria-label="Seleccionar archivo publicitario: imagen, GIF o video"/><div><div class="upload-icon"><svg class="tf-icon" aria-hidden="true"><use href="#i-upload"></use></svg></div><b>Seleccionar archivo publicitario</b><span id="uploadHelp">Banner: HD 2400 × 360 px recomendado · Estándar 1200 × 180 px.</span><small id="uploadFormats">JPG · PNG · WEBP · GIF</small><small>Para máxima nitidez, utiliza imágenes originales en PNG o WEBP de alta calidad (o JPG de compresión mínima). No amplíes imágenes pequeñas. Para videos, de 10 segundos a 3 minutos (180 s). Límite: 500 MB por imagen, GIF o video.</small><small>Se aceptan las dos resoluciones indicadas. La calidad real depende del archivo original.</small></div></div>
 <div class="media-status" id="mediaStatus">No se ha seleccionado un archivo.</div>
@@ -4010,28 +4010,24 @@ function objectiveLabel(v){return {awareness:'Reconocimiento',traffic:'Tráfico'
 const OBJECTIVE_ACTIONS=Object.freeze({
  awareness:{cta:'Conocer la marca',label:'Página informativa de la marca',placeholder:'https://marca.com',description:'Visibilidad de marca y acceso a información. No equivale a medir reconocimiento.',hint:'La persona puede conocer la marca; no se registran automáticamente ventas ni alcance.',type:'website'},
  traffic:{cta:'Visitar sitio web',label:'Página web de destino',placeholder:'https://empresa.com/servicios',description:'Dirige visitantes a la página que elijas. No se confunde con una compra.',hint:'Abre una página HTTPS; las visitas externas no se contabilizan sin medición.',type:'website'},
- engagement:{cta:'Participar',label:'Publicación o conversación',placeholder:'https://instagram.com/p/...',description:'Invita a participar en una publicación o conversación verificable.',hint:'Usa una publicación de red social o un enlace de WhatsApp. No registra reacciones automáticamente.',type:'social'},
- leads:{cta:'Solicitar información',label:'Formulario o contacto comercial',placeholder:'https://wa.me/502XXXXXXXX',description:'Lleva a un chat de contacto o formulario para captar interesados.',hint:'Enlaza un formulario o WhatsApp. El sistema no registra clientes potenciales sin integrar el formulario.',type:'contact'},
- sales:{cta:'Comprar ahora',label:'Página para comprar o pagar',placeholder:'https://tienda.com/producto/...',description:'Dirige a producto, carrito o pago. Solo la tienda puede confirmar una compra real.',hint:'Enlaza directamente un producto, carrito o pago. Las compras no se contabilizan sin integrar la tienda.',type:'purchase'},
- app:{cta:'Descargar aplicación',label:'Enlace de la tienda de aplicaciones',placeholder:'https://play.google.com/store/apps/details?id=...',description:'Abre directamente la ficha de descarga de una aplicación.',hint:'Usa Google Play o App Store. Las instalaciones no se miden sin integración.',type:'store'}
+ engagement:{cta:'Participar',label:'Publicación o conversación',placeholder:'https://instagram.com/p/...',description:'Invita a participar mediante el enlace que elijas.',hint:'El destino puede ser cualquier enlace HTTPS. No registra reacciones automáticamente.',type:'social'},
+ leads:{cta:'Solicitar información',label:'Formulario o contacto comercial',placeholder:'https://wa.me/502XXXXXXXX',description:'Invita a solicitar información mediante el enlace que elijas.',hint:'El destino puede ser cualquier enlace HTTPS. Los clientes potenciales requieren medición independiente.',type:'contact'},
+ sales:{cta:'Comprar ahora',label:'Página para comprar o pagar',placeholder:'https://tienda.com/producto/...',description:'Invita a comprar mediante el enlace que elijas. Las compras requieren confirmación externa.',hint:'El destino puede ser cualquier enlace HTTPS. Las compras requieren medición independiente.',type:'purchase'},
+ app:{cta:'Descargar aplicación',label:'Enlace de la tienda de aplicaciones',placeholder:'https://play.google.com/store/apps/details?id=...',description:'Invita a descargar la aplicación mediante el enlace que elijas.',hint:'El destino puede ser cualquier enlace HTTPS. Las instalaciones requieren medición independiente.',type:'store'}
 });
 function goalDetails(goal){return OBJECTIVE_ACTIONS[goal]||OBJECTIVE_ACTIONS.awareness}
 function validateGoalDestination(goal,raw){
- let url;try{url=new URL(String(raw||''))}catch(_){return 'Escribe una URL HTTPS válida para el objetivo '+objectiveLabel(goal)+'.'}
+ let url;try{url=new URL(String(raw||'').trim())}catch(_){return 'Escribe una URL HTTPS válida.'}
  if(url.protocol!=='https:'||url.username||url.password||!url.hostname.includes('.'))return 'El destino debe ser una dirección HTTPS pública y segura.';
- const host=url.hostname.toLowerCase(),path=(url.pathname+url.search).toLowerCase(),type=goalDetails(goal).type;
- if(type==='social'&&!/(^|\.)((facebook|instagram|tiktok|threads|youtube|x|twitter|linkedin|pinterest)\.com|youtu\.be|wa\.me|api\.whatsapp\.com|whatsapp\.com)$/.test(host))return 'Interacción requiere una publicación de red social o un enlace de WhatsApp, no una página general.';
- if(type==='contact'&&!/(^|\.)(wa\.me|whatsapp\.com|api\.whatsapp\.com|forms\.gle|docs\.google\.com|typeform\.com|jotform\.com|tally\.so)$/.test(host)&&!/(contact|contacto|form|consulta|cotiza|lead|solicita|presupuesto)/.test(path))return 'Clientes potenciales requiere WhatsApp o una URL de formulario/contacto. Revisa el destino.';
- if(type==='purchase'&&(!url.pathname||url.pathname==='/'&&!url.search))return 'Ventas requiere una página específica de producto, carrito o pago; no una página de inicio genérica.';
- if(type==='store'&&!/(^|\.)(play\.google\.com|apps\.apple\.com)$/.test(host))return 'Aplicación requiere un enlace directo de Google Play o App Store.';
+ // All objectives accept the same secure web destinations.
  return '';
 }
 function updateObjectiveExperience(){
  const d=goalDetails(objective),box=$('objectiveExplanation'),label=$('destinationLabel'),input=$('destination'),help=$('destinationHelp'),cta=$('goalActionLabel');
  if(box)box.innerHTML='<strong>'+escapeHtml(objectiveLabel(objective))+'</strong><p>'+escapeHtml(d.description)+'</p><small>Acción real: '+escapeHtml(d.cta)+'</small>';
- if(label)label.textContent=d.label;
- if(input)input.placeholder=d.placeholder;
- if(help)help.textContent=d.hint;
+ if(label)label.textContent='Enlace de destino (HTTPS)';
+ if(input)input.placeholder='https://ejemplo.com';
+ if(help)help.textContent='Puedes usar cualquier enlace web HTTPS: sitio, red social, tienda, formulario, mensajería o descarga. El objetivo no restringe el destino. Las conversiones externas requieren medición independiente.';
  if(cta)cta.textContent=d.cta;
  qa('#objectiveGrid .choice').forEach(x=>{const selected=x.dataset.objective===objective;x.classList.toggle('active',selected);x.setAttribute('aria-pressed',String(selected))});
 }
@@ -4055,15 +4051,34 @@ function campaignDeliveryState(c,commercial,day,interestInventory='unknown'){
  if(c.start&&c.start>day)return 'Programada · inicia '+c.start;
  if(c.end&&c.end<day)return 'Finalizada · sin entrega';
  if(commercial?.state==='insufficient_balance')return 'Sin saldo · entrega suspendida';
- if(commercial?.state==='rate_unconfigured')return 'Cobro en espera de conversión GTQ/USD · sin entrega';
+ if(commercial?.state==='rate_unconfigured')return 'Entrega bloqueada · falta conversión GTQ/USD';
+ if(commercial?.state==='balance_required')return 'Autorización de saldo pendiente · sin entrega';
  if(commercial?.state==='trial'&&commercial.expiresAt&&Date.parse(commercial.expiresAt)<=Date.now())return 'Prueba gratuita finalizada · verificar saldo';
  if(commercial?.eligible===true){
   const warning=interestDeliveryWarning(c.interestTopics,interestInventory);
   if(warning)return 'Activa · '+warning;
   return 'Activa · entrega habilitada'+(commercial.state==='trial'?' (prueba gratuita)':'');
  }
- if(commercial?.eligible===false)return 'Activa en configuración · entrega no habilitada por el servidor';
+ if(commercial?.eligible===false)return 'Entrega bloqueada por el servidor';
  return 'Aprobada · confirmando entrega del servidor';
+}
+function deliveryLaunchResult(c,commercial){
+ if(c.status!=='active')return {ready:false,message:'Campaña pausada o en borrador; sin entrega.'};
+ if(c.approvalStatus!=='approved')return {ready:false,message:c.approvalStatus==='rejected'?'Campaña rechazada; sin entrega.':'Campaña guardada; validación pendiente. Todavía no se muestra en TaskFlow.'};
+ if(!commercial)return {ready:false,message:'Campaña aprobada; el servidor aún no confirma la entrega.'};
+ if(commercial.state==='rate_unconfigured')return {ready:false,message:'Entrega bloqueada: falta configurar la conversión GTQ/USD del sistema.'};
+ if(commercial.state==='insufficient_balance'||commercial.state==='balance_required')return {ready:false,message:'Entrega bloqueada: saldo publicitario insuficiente o pendiente de autorización.'};
+ if(commercial.state==='trial'&&commercial.expiresAt&&Date.parse(commercial.expiresAt)<=Date.now())return {ready:false,message:'Entrega bloqueada: prueba gratuita finalizada. Verifica el saldo.'};
+ if(commercial.eligible!==true)return {ready:false,message:'Entrega bloqueada: el servidor no autorizó esta campaña. Revisa las fechas y la autorización comercial.'};
+ return {ready:true,message:'ADS autorizado para distribuirse en TaskFlow a usuarios elegibles.'};
+}
+async function confirmLaunchDelivery(c){
+ if(c.status!=='active'||c.approvalStatus!=='approved')return deliveryLaunchResult(c,null);
+ const uid=currentUser?.id;
+ // A confirmed sync can still return eligible:false.
+ const synced=await syncPrivateDelivery(c.id,undefined,false);
+ if(!synced||currentUser?.id!==uid||fbAuth?.currentUser?.uid!==uid)return deliveryLaunchResult(c,null);
+ return deliveryLaunchResult(c,readBillingState(c.id));
 }
 function publicationState(c){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guatemala',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
@@ -4178,7 +4193,7 @@ function creativeThumbMarkup(ad,fallback){
  let safe='';try{const u=new URL(src);if(u.protocol==='https:'&&!u.username&&!u.password)safe=u.href}catch(_){}
  return '<span class="tf-thumb-inner"><span>'+escapeHtml(fallback||(meta.kind==='video'?'VID':'AD'))+'</span>'+(safe&&visual?'<img class="tf-creative-image" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" src="'+escapeHtml(safe)+'">':'')+'</span>';
 }
-function renderManagerSummary(){const active=campaigns.filter(c=>c.status==='active').length;const daily=campaigns.filter(c=>c.status==='active'&&c.budgetType==='daily').reduce((s,c)=>s+Number(c.budget||0),0);const set=(id,val)=>{const el=$(id);if(el)el.textContent=val};set('stripCampaigns',String(campaigns.length));set('stripActive',String(active));set('stripBudget',money(daily));set('stripPublished',String(campaigns.filter(c=>c.status==='active'&&c.approvalStatus==='approved'&&campaignReady(c)).length));set('tabCampaignCount',selectedCampaignIds.size+' seleccionadas');set('managerAccountLabel',currentUser?.company||currentUser?.name||'Cuenta publicitaria activa');updateBulkActions()}
+function renderManagerSummary(){const active=campaigns.filter(c=>c.status==='active'&&c.approvalStatus==='approved'&&campaignReady(c)&&!deliveryConflict(c)&&deliveryLaunchResult(c,readBillingState(c.id)).ready).length;const daily=campaigns.filter(c=>c.status==='active'&&c.budgetType==='daily').reduce((s,c)=>s+Number(c.budget||0),0);const set=(id,val)=>{const el=$(id);if(el)el.textContent=val};set('stripCampaigns',String(campaigns.length));set('stripActive',String(active));set('stripBudget',money(daily));set('stripPublished',String(campaigns.filter(c=>c.status==='active').length));set('tabCampaignCount',selectedCampaignIds.size+' seleccionadas');set('managerAccountLabel',currentUser?.company||currentUser?.name||'Cuenta publicitaria activa');updateBulkActions()}
 function updateBulkActions(){const n=selectedCampaignIds.size;['duplicateBtn','bulkEditBtn','bulkDeleteBtn'].forEach(id=>{const el=$(id);if(el)el.disabled=n===0||(id==='bulkEditBtn'&&n!==1)});const info=$('selectionInfo');if(info){const s=info.querySelector('span');if(s)s.textContent=n+' '+(n===1?'elemento seleccionado':'elementos seleccionados')}const master=$('masterSelect');if(master){const visible=qa('#campaignBody [data-select-id]');master.checked=visible.length>0&&visible.every(x=>x.checked);master.indeterminate=visible.some(x=>x.checked)&&!master.checked}const c=$('tabCampaignCount');if(c)c.textContent=n+' seleccionadas'}
 function getVisibleCampaigns(){
  const term=clean($('search').value).toLocaleLowerCase('es');
@@ -4241,7 +4256,7 @@ function renderTable(){
      n.ads.forEach((a,i)=>{
        const selected=selectedCampaignIds.has(c.id),select='<input type="checkbox" data-select-id="'+c.id+'" '+(selected?'checked':'')+'>',toggle='<button class="delivery-toggle '+(on?'on':'')+'" data-toggle="'+c.id+'"></button>',thumb=a.mediaMeta?(a.mediaMeta.kind==='video'?'VID':'IMG'):'AD',allocation=c.budgetDistribution==='equal'?money(shares[i]||0):'Automático';
        const actions='<div class="row-actions meta-row-actions"><button data-edit="'+c.id+'">Editar campaña</button><button data-duplicate="'+c.id+'">Duplicar</button><button data-delete="'+c.id+'">Eliminar</button></div>';
-       rows.push('<tr class="'+(selected?'row-selected':'')+'"><td class="select-col">'+select+'</td><td>'+toggle+'</td><td><div class="entity-name-cell"><span class="creative-thumb tf-thumb-shell">'+creativeThumbMarkup(a,thumb)+'</span><span class="entity-name-copy"><b>'+escapeHtml(a.name)+'</b><small>ID '+escapeHtml(a.id.slice(0,12))+'</small></span></div></td><td>'+escapeHtml(c.name)+'</td><td>'+escapeHtml(placementLabel(a.placement||c.placement))+'</td><td>'+(a.destination?'<span title="'+escapeHtml(a.destination)+'">'+escapeHtml(a.destination.replace(/^https?:\/\//,'').slice(0,28))+'</span>':'—')+'</td><td class="tf-performance-cell" data-tf-campaign-metric="'+escapeHtml(c.id)+'" data-tf-ad-metric="'+escapeHtml(a.id)+'">Consultando…</td><td><b>'+escapeHtml(allocation)+'</b><br><small>'+(c.budgetType==='daily'?'por día':'total')+'</small></td><td>'+approvalStateCell(c)+'</td><td>'+escapeHtml(c.start||'Sin fecha')+'</td><td>'+escapeHtml(c.end||'Sin fecha')+'</td><td>'+actions+'</td></tr>');
+       rows.push('<tr class="'+(selected?'row-selected':'')+'"><td class="select-col">'+select+'</td><td>'+toggle+'</td><td><div class="entity-name-cell"><span class="creative-thumb tf-thumb-shell">'+creativeThumbMarkup(a,thumb)+'</span><span class="entity-name-copy"><b>'+escapeHtml(a.name)+'</b><small>'+escapeHtml(publicationState(c))+'</small><small>ID '+escapeHtml(a.id.slice(0,12))+'</small></span></div></td><td>'+escapeHtml(c.name)+'</td><td>'+escapeHtml(placementLabel(a.placement||c.placement))+'</td><td>'+(a.destination?'<span title="'+escapeHtml(a.destination)+'">'+escapeHtml(a.destination.replace(/^https?:\/\//,'').slice(0,28))+'</span>':'—')+'</td><td class="tf-performance-cell" data-tf-campaign-metric="'+escapeHtml(c.id)+'" data-tf-ad-metric="'+escapeHtml(a.id)+'">Consultando…</td><td><b>'+escapeHtml(allocation)+'</b><br><small>'+(c.budgetType==='daily'?'por día':'total')+'</small></td><td>'+approvalStateCell(c)+'</td><td>'+escapeHtml(c.start||'Sin fecha')+'</td><td>'+escapeHtml(c.end||'Sin fecha')+'</td><td>'+actions+'</td></tr>');
      });
    });
  }else{
@@ -5146,11 +5161,13 @@ async function saveCampaign(){
   const idx=campaigns.findIndex(x=>x.id===id);
   if(idx>=0)campaigns[idx]=c;else campaigns.unshift(c);
   campaigns.sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  msg('Comprobando la autorización real de entrega...');
+  const result=await confirmLaunchDelivery(c);
   saveCampaigns();renderAll();msg('');closeModal();showView('campaigns');editingId=null;
   if(isAdsAdmin)void autoApproveQueuedCampaigns(true);
   // No borrar creativos remotos al editar: pueden estar referenciados por copias.
    // La copia local se conserva; no se elimina automáticamente.
-toast(launchWarning?'Campaña activa; revisión pendiente: '+launchWarning:c.approvalStatus==='approved'?'ADS lanzado y sincronizado. La entrega depende de la autorización comercial.':'Campaña activa; validación automática pendiente antes de su entrega.');
+toast(launchWarning?'Campaña guardada; revisión pendiente: '+launchWarning:result.message);
  }catch(e){
   console.warn('No se completó el guardado:',e?.code||e?.message);
   msg('No se pudieron confirmar los cambios. '+(e?.message||'Comprueba la conexión e inténtalo de nuevo.')+' Se conservaron en el formulario.','error');
@@ -5281,9 +5298,11 @@ async function toggleCampaign(id){
   if(updated.status==='active'&&updated.approvalStatus!=='approved')updated.approvalStatus='pending';
   await syncCampaignDoc(updated);
   await syncPublicCampaign(updated);
-  Object.assign(c,updated);saveCampaigns();renderAll();
+  Object.assign(c,updated);saveCampaigns();
+  const result=updated.status==='active'?await confirmLaunchDelivery(updated):null;
+  renderAll();
   if(isAdsAdmin&&updated.status==='active'&&updated.approvalStatus==='pending')void autoApproveQueuedCampaigns(true);
-  toast(updated.status==='active'?(updated.approvalStatus==='approved'?'Campaña activa y sincronizada; su entrega requiere usuarios elegibles.':'Campaña activada; falta la verificación automática antes de entregar anuncios.'):'Campaña pausada.');
+  toast(result?result.message:'Campaña pausada.');
  }catch(error){
   // La campaña nunca debe aparecer activada si no se completó el guardado remoto.
   if(previous.status==='active')Object.assign(c,previous);
