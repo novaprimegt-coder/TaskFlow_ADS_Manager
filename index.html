@@ -76,6 +76,15 @@ button,input,select,textarea{letter-spacing:0}
 .tf-ads-interest-choices{display:flex;flex-wrap:wrap;gap:7px;margin-top:7px}
 .tf-ads-interest-choices label{display:flex;align-items:center;gap:5px;min-height:36px;padding:5px 8px;border:1px solid #cad9eb;border-radius:8px;color:#173955;background:white;font-size:12px;cursor:pointer}
 .tf-ads-interest-choices input{width:16px;height:16px;accent-color:#135ed8}
+#campaignModal .tf-ads-interest-choices[hidden]{display:none!important}
+#campaignModal .tf-ads-audience-mode{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 14px;min-width:0}
+#campaignModal .tf-ads-audience-mode label{display:flex!important;align-items:center;gap:10px;min-width:0;padding:12px;border:1px solid rgba(111,193,228,.43);border-radius:11px;background:#173d5c;color:#eaf6ff;cursor:pointer}
+#campaignModal .tf-ads-audience-mode label:has(input:checked){background:#174b70;border-color:#5ce2f5}
+#campaignModal .tf-ads-audience-mode input{appearance:auto!important;accent-color:#27c8eb!important;width:18px!important;height:18px!important;flex:none!important;opacity:1!important;position:static!important;margin:0!important}
+#campaignModal .tf-ads-audience-mode span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+#campaignModal .tf-ads-audience-mode b{font-size:14px;color:#eefaff}
+#campaignModal .tf-ads-audience-mode small{font-size:12px;line-height:1.4;color:#b6dded}
+@media(max-width:520px){#campaignModal .tf-ads-audience-mode{grid-template-columns:minmax(0,1fr)}}
 .tf-recent-status.tf-recent-status-blocked{color:#8d4b04;background:#fff1d6;border-color:#e6cc96}
 </style>
 <style>
@@ -2545,14 +2554,18 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <label class="placement"><input name="placement" type="radio" value="interaction"/><span class="placement-card"><span class="placement-top"><span class="placement-symbol tap-symbol" aria-hidden="true"><svg viewBox="0 0 32 42"><rect x="8" y="2" width="16" height="38" rx="4"/><path d="M13 7h6M13 34h6"/><path d="M16 27V16m0 0c2-2 4 0 3 3l5 3-1 9h-9l-4-5c-1-2 1-4 3-2l3 3"/></svg></span><span class="placement-check" aria-hidden="true">✓</span></span><b>Bonificado (por interacción)</b><span class="placement-description">Se muestra después de diez interacciones acumuladas.</span><small>HD: 2160 × 3840 px · Estándar: 1080 × 1920 px</small><span class="placement-formats">Imagen, GIF o video</span></span></label>
 </div></div>
 <fieldset class="tf-ads-interest-fieldset">
- <legend>Temas del anuncio <small>Opcional</small></legend>
- <p class="tf-goal-hint">Los temas restringen el anuncio a adultos que autorizaron la personalización y tienen intereses coincidentes aprendidos mediante clics confirmados. Sin afinidades registradas no se atribuye una coincidencia. Para llegar a una audiencia general, deja los temas vacíos.</p>
- <div id="tfAdsInterestChoices" class="tf-ads-interest-choices"></div>
+ <legend>Audiencia publicitaria</legend>
+ <div class="tf-ads-audience-mode" role="radiogroup" aria-label="Audiencia por intereses">
+  <label><input type="radio" id="tfAdsAudienceAll" name="tfAdsAudienceMode" value="all" checked><span><b>Para todos</b><small>Recomendado · sin filtro de intereses</small></span></label>
+  <label><input type="radio" id="tfAdsAudienceSpecific" name="tfAdsAudienceMode" value="interests"><span><b>Por intereses</b><small>Solo afinidades coincidentes</small></span></label>
+ </div>
+ <p class="tf-goal-hint">Para todos permite llegar a los usuarios elegibles, incluso sin historial de intereses. La edad, la zona, los permisos y la frecuencia siguen aplicándose. El aprendizaje de intereses es voluntario y se basa en clics confirmados; no se atribuye una coincidencia inexistente.</p>
+ <div id="tfAdsInterestChoices" class="tf-ads-interest-choices" hidden></div>
  <p id="tfAdsInterestAvailability" class="tf-goal-hint" role="status" aria-live="polite"></p>
  <button type="button" id="tfAdsClearInterestFilter" class="btn btn-ghost" hidden>Quitar filtro de intereses</button>
 </fieldset>
 <p id="tfAdsGeoAvailability" class="tf-goal-hint" role="status" aria-live="polite">Consultando zonas publicitarias autorizadas…</p><button type="button" id="tfAdsRefreshGeos" class="btn btn-ghost" style="margin:8px 0 10px">Actualizar zonas disponibles</button>
-<div class="formgrid" style="margin-top:14px"><div class="field"><label>País</label><select id="country" aria-label="País o anuncios generales"><option value="">Consultando países activos…</option></select><small class="tf-goal-hint">La segmentación geográfica solo se aplica cuando una persona autoriza expresamente el uso de una zona publicitaria. La ubicación del reloj no se reutiliza para anuncios sin consentimiento.</small></div><div class="field"><label>Departamento / región</label><select id="region"><option value="">Todo el país</option></select></div><div class="field"><label>Ciudad / municipio</label><select id="city"><option value="">Toda la región</option></select></div><div class="field"><label>Colonia / barrio (si hay actividad suficiente)</label><select id="neighborhood"><option value="">Toda la ciudad</option></select></div><div class="field" id="tfAdsLegacyRadius" hidden style="display:none"><label for="radius">Radio anterior no compatible</label><select id="radius"><option value="0">Quitar radio anterior (sin radio)</option></select><small class="tf-goal-hint">Esta campaña conserva un radio antiguo que TaskFlow no puede comprobar. Selecciona quitarlo para guardar y solicitar una nueva revisión. No se cambiará automáticamente.</small></div><div class="field"><label>Edad mínima</label><input id="ageMin" max="120" min="18" type="number" value="18"/></div><div class="field"><label>Edad máxima</label><input id="ageMax" max="120" min="18" type="number" value="65"/><small class="tf-goal-hint">La edad es declarada por el usuario, no verificada documentalmente. La segmentación por edad se aplica solo a adultos que autorizaron la personalización, sin incluir a menores.</small></div></div>
+<div class="formgrid" style="margin-top:14px"><div class="field"><label>País</label><select id="country" aria-label="País o anuncios generales"><option value="ALL" selected>Para todos · Sin zona</option></select><small class="tf-goal-hint">La segmentación geográfica solo se aplica cuando una persona autoriza expresamente el uso de una zona publicitaria. La ubicación del reloj no se reutiliza para anuncios sin consentimiento.</small></div><div class="field"><label>Departamento / región</label><select id="region"><option value="">Todo el país</option></select></div><div class="field"><label>Ciudad / municipio</label><select id="city"><option value="">Toda la región</option></select></div><div class="field"><label>Colonia / barrio (si hay actividad suficiente)</label><select id="neighborhood"><option value="">Toda la ciudad</option></select></div><div class="field" id="tfAdsLegacyRadius" hidden style="display:none"><label for="radius">Radio anterior no compatible</label><select id="radius"><option value="0">Quitar radio anterior (sin radio)</option></select><small class="tf-goal-hint">Esta campaña conserva un radio antiguo que TaskFlow no puede comprobar. Selecciona quitarlo para guardar y solicitar una nueva revisión. No se cambiará automáticamente.</small></div><div class="field"><label>Edad mínima</label><input id="ageMin" max="120" min="18" type="number" value="18"/></div><div class="field"><label>Edad máxima</label><input id="ageMax" max="120" min="18" type="number" value="65"/><small class="tf-goal-hint">La edad es declarada por el usuario, no verificada documentalmente. La segmentación por edad se aplica solo a adultos que autorizaron la personalización, sin incluir a menores.</small></div></div>
 </section>
 <section class="wizard-page" data-page="3">
 <div class="section-title"><span class="eyebrow">Control de gasto</span><h3>Presupuesto y calendario</h3></div>
@@ -2980,11 +2993,27 @@ function interestDeliveryWarning(topics,inventory){
  return '';
 }
 function refreshInterestAvailability(){
- const status=$('tfAdsInterestAvailability'),clear=$('tfAdsClearInterestFilter');
- if(!status||!clear)return;
- const topics=readCampaignInterests(),warning=interestDeliveryWarning(topics,tfAdsInterestInventory);
- status.textContent=topics.length?(warning==='Sin audiencia por intereses disponible · sin entrega'?'Actualmente no existen afinidades publicitarias de adultos que hayan autorizado la personalización. Los anuncios con este filtro no pueden mostrarse. Puedes conservarlo hasta que haya audiencia o quitarlo expresamente.':warning||'La existencia de afinidades no garantiza coincidencias con los demás filtros.'): 'Sin filtro de intereses: se mantienen la edad, la zona y las demás condiciones.';
- clear.hidden=!topics.length;
+ const status=$('tfAdsInterestAvailability'),clear=$('tfAdsClearInterestFilter'),choices=$('tfAdsInterestChoices');
+ if(!status||!clear||!choices)return;
+ const specific=$('tfAdsAudienceSpecific').checked,topics=readCampaignInterests(),warning=interestDeliveryWarning(topics,tfAdsInterestInventory);
+ choices.hidden=!specific;
+ status.textContent=!specific?'Para todos · sin filtro de intereses. Se mantienen la edad, la zona y las demás condiciones.':!topics.length?'Selecciona al menos un interés o vuelve a Para todos.':warning==='Sin audiencia por intereses disponible · sin entrega'?'Actualmente no existen afinidades publicitarias de adultos que hayan autorizado la personalización. Los anuncios con este filtro no pueden mostrarse. Puedes conservarlo hasta que haya audiencia o seleccionar Para todos.':warning||'La existencia de afinidades no garantiza coincidencias con los demás filtros.';
+ clear.hidden=!specific||!topics.length;
+}
+function audienceModeValid(){
+ return !$('tfAdsAudienceSpecific').checked||readCampaignInterests().length>0;
+}
+async function selectGeneralAudience(){
+ if(mediaEditorBusy())return;
+ if(readCampaignInterests().length){
+  // Restore the prior radio state during confirmation; cancel leaves all targeting intact.
+  $('tfAdsAudienceSpecific').checked=true;
+  await clearInterestFilterByChoice();
+ }else{
+  setCampaignInterests([]);
+  mediaUnsaved=true;
+ }
+ refreshInterestAvailability();
 }
 async function clearInterestFilterByChoice(){
  if(mediaEditorBusy()||!readCampaignInterests().length)return;
@@ -2995,6 +3024,8 @@ async function clearInterestFilterByChoice(){
 }
 function setCampaignInterests(topics=[]){
  const selected=normalizeInterests(topics), choices=$('tfAdsInterestChoices');
+ $('tfAdsAudienceAll').checked=selected.length===0;
+ $('tfAdsAudienceSpecific').checked=selected.length>0;
  choices.replaceChildren();
  for(const [id,text] of Object.entries(TF_AD_INTERESTS)){
   if(!TF_AD_DELIVERY_TOPICS.has(id)&&!selected.includes(id))continue;
@@ -3038,8 +3069,8 @@ function tfGeoRender(level){
  if(TF_ADS_COUNTRY_CODES.includes(configured?.country)&&!countryCodes.includes(configured.country))countryCodes.push(configured.country);
  const countries=countryCodes.map(code=>({value:code,label:tfGeoLabel(code)+' ('+code+')'}))
   .sort((a,b)=>a.label.localeCompare(b.label,'es'));
- countries.unshift({value:'ALL',label:'Anuncios generales · Sin zona'});
- tfGeoFill('country',countries,'Elige una zona o anuncios generales',preferred.country);
+ countries.unshift({value:'ALL',label:'Para todos · Sin zona'});
+ tfGeoFill('country',countries,'Elige una zona o Para todos',preferred.country||'ALL');
  const c=$('country').value;
  const regionOptions=tfGeoAreas.filter(x=>x.level==='region'&&x.country===c).map(x=>x.region);
  if(configured?.country===c&&configured.region)regionOptions.push(configured.region);
@@ -4012,7 +4043,7 @@ function publicationState(c){
  const day=['year','month','day'].map(type=>parts.find(p=>p.type===type)?.value).join('-');
  return campaignDeliveryState(c,readBillingState(c.id),day,tfAdsInterestInventory);
 }
-function locationLabel(c){return [c.city,c.region,c.country].filter(Boolean).join(', ')||'Sin ubicación'}function placementLabel(v){return placementSpecs[v]?.label||v||'—'}
+function locationLabel(c){return String(c.country||'').toUpperCase()==='ALL'?'Para todos · Sin zona':([c.city,c.region,c.country].filter(Boolean).join(', ')||'Sin ubicación')}function placementLabel(v){return placementSpecs[v]?.label||v||'—'}
 function adsModulesContext(){return {root:$('moduleContent'),campaigns,currentUser,fbAuth,fbDb,isAdsAdmin,openNew,openEdit,setStep,loadAdDraftEditor,withDeadline,saveCampaigns,syncPublicCampaign,syncPrivateDelivery,deliveryConflict,toPublicCampaign,publicationMatches,renderAll,showView,duplicateCampaign,toast,adVerifiedCode,readBillingState,publicationState}}
 function renderAll(){renderTable();renderManagerSummary();if(window.TaskFlowADSOverview?.render&&currentUser)window.TaskFlowADSOverview.render(adsModulesContext());if(window.TaskFlowADSWallet?.onAuth&&currentUser)window.TaskFlowADSWallet.onAuth(adsModulesContext())}
 function fitSummaryMetricValues(){
@@ -4993,6 +5024,7 @@ function validateStep(){
  msg('');
  if(step===1&&!clean($('campaignName').value)){msg('Escribe el nombre de la campaña.','error');return false}
  if(step===2){
+  if(!audienceModeValid()){msg('Selecciona al menos un interés o elige Para todos.','error');return false}
   const configured=editingId?campaigns.find(c=>c.id===editingId):null;
   const country=$('country').value,region=$('region').value,city=$('city').value,neighborhood=$('neighborhood').value;
   const sameCountry=configured?.country===country,sameRegion=sameCountry&&(configured.region||'')===region;
@@ -5016,6 +5048,7 @@ function validateStep(){
    if($('endDate').value&&$('endDate').value<$('startDate').value){msg('La fecha final no puede ser anterior al inicio.','error');return false}
  }
  if(step===4){
+   if(!audienceModeValid()){msg('Selecciona al menos un interés o elige Para todos.','error');setStep(2);return false}
    commitCurrentAd();
    if(!adDrafts.length||adDrafts.length>12){msg('La campaña debe tener entre 1 y 12 anuncios.','error');return false}
     if($('abTest').checked&&!adDrafts.some((a,i)=>adDrafts.some((b,j)=>i!==j&&a.placement===b.placement))){msg('La prueba A/B necesita al menos dos anuncios del mismo formato.','error');return false}
@@ -5036,7 +5069,7 @@ function review(){
  commitCurrentAd();
  const mode=currentBudgetMode(),count=adDrafts.length;
  const ready=adDrafts.filter(a=>creativeFitsPlacement(a.mediaMeta,a.placement)).length;
- $('review').innerHTML='<b>'+escapeHtml(clean($('campaignName').value)||'Campaña sin nombre')+'</b><br>Objetivo: '+escapeHtml(objectiveLabel(objective))+'<br>Acción al pulsar: '+escapeHtml(goalDetails(objective).cta)+'<br>Formato de la campaña: '+escapeHtml([...new Set(adDrafts.map(a=>a.placement))].map(placementLabel).join(' · '))+'<br>Audiencia: '+escapeHtml(locationLabel({city:$('city').value,region:$('region').value,country:$('country').value}))+' · '+escapeHtml($('ageMin').value)+'–'+escapeHtml($('ageMax').value)+' años<br>Presupuesto: '+escapeHtml(money($('budgetAmount').value))+' '+($('budgetType').value==='daily'?'diario':'total')+'<br>Distribución: '+(mode==='system'?'Rotación automática de anuncios':'Partes iguales')+'<br>Estrategia: '+escapeHtml(({balanced:'Equilibrada',reach:'Maximizar oportunidades',steady:'Reducir repeticiones'})[$('deliveryStrategy').value]||'Equilibrada')+'<br>Frecuencia: '+escapeHtml($('frequencyCap').value)+' por sesión y día<br>Anuncios: '+count+' creados · '+ready+' con creativo validado<br>Impresiones estimadas: '+escapeHtml($('tfImpressionEstimate').textContent)+'<br>Meta del período: '+(Number($('requestedImpressions').value)>0?escapeHtml($('requestedImpressions').value)+' solicitadas (sin autorización)':'Sin cupo total solicitado')+'<br>Prueba A/B: '+($('abTest').checked?'Activada':'Desactivada')+'<br>Estado al guardar: '+escapeHtml((editingId?campaigns.find(c=>c.id===editingId)?.status:null)==='active'?'Activa (pendiente de revisión al editar)':(editingId?campaigns.find(c=>c.id===editingId)?.status:null)==='paused'?'Pausada':'Activación automática al guardar')+'<br>La campaña completa entra en validación automática. Se publicará solo cuando se complete la verificación y el saldo lo permita.';
+ $('review').innerHTML='<b>'+escapeHtml(clean($('campaignName').value)||'Campaña sin nombre')+'</b><br>Objetivo: '+escapeHtml(objectiveLabel(objective))+'<br>Acción al pulsar: '+escapeHtml(goalDetails(objective).cta)+'<br>Formato de la campaña: '+escapeHtml([...new Set(adDrafts.map(a=>a.placement))].map(placementLabel).join(' · '))+'<br>Audiencia: '+escapeHtml($('tfAdsAudienceAll').checked?'Para todos (sin intereses)':'Por intereses')+' · '+escapeHtml(locationLabel({city:$('city').value,region:$('region').value,country:$('country').value}))+' · '+escapeHtml($('ageMin').value)+'–'+escapeHtml($('ageMax').value)+' años<br>Presupuesto: '+escapeHtml(money($('budgetAmount').value))+' '+($('budgetType').value==='daily'?'diario':'total')+'<br>Distribución: '+(mode==='system'?'Rotación automática de anuncios':'Partes iguales')+'<br>Estrategia: '+escapeHtml(({balanced:'Equilibrada',reach:'Maximizar oportunidades',steady:'Reducir repeticiones'})[$('deliveryStrategy').value]||'Equilibrada')+'<br>Frecuencia: '+escapeHtml($('frequencyCap').value)+' por sesión y día<br>Anuncios: '+count+' creados · '+ready+' con creativo validado<br>Impresiones estimadas: '+escapeHtml($('tfImpressionEstimate').textContent)+'<br>Meta del período: '+(Number($('requestedImpressions').value)>0?escapeHtml($('requestedImpressions').value)+' solicitadas (sin autorización)':'Sin cupo total solicitado')+'<br>Prueba A/B: '+($('abTest').checked?'Activada':'Desactivada')+'<br>Estado al guardar: '+escapeHtml((editingId?campaigns.find(c=>c.id===editingId)?.status:null)==='active'?'Activa (pendiente de revisión al editar)':(editingId?campaigns.find(c=>c.id===editingId)?.status:null)==='paused'?'Pausada':'Activación automática al guardar')+'<br>La campaña completa entra en validación automática. Se publicará solo cuando se complete la verificación y el saldo lo permita.';
  renderAdDraftList();
 }
 async function saveCampaign(){
@@ -5077,6 +5110,7 @@ toast(c.status==='draft'?'Borrador guardado. Activa la campaña cuando esté com
 async function saveDraft(){
  if(mediaEditorBusy())return;
  // Los borradores sincronizan creativos sin publicar la campaña.
+ if(!audienceModeValid()){msg('Selecciona al menos un interés o elige Para todos.','error');setStep(2);return}
  commitCurrentAd();
  const name=clean($('campaignName').value);
  if(!name){msg('Escribe el nombre de la campaña para identificar el borrador.','error');setStep(1);return}
@@ -5336,6 +5370,8 @@ function setupCompactFilterMenus(){
 }
 function bind(){document.addEventListener('error',e=>{const img=e.target;if(!img?.matches?.('.tf-creative-image'))return;const attempts=Number(img.dataset.tfLoadRetries)||0;if(attempts>=2){img.hidden=true;return}img.dataset.tfLoadRetries=String(attempts+1);setTimeout(()=>{if(img.isConnected){const src=img.getAttribute('src');img.removeAttribute('src');img.src=src}},1000*(attempts+1))},{capture:true});setupCompactFilterMenus();updateObjectiveExperience();qa('.password-toggle').forEach(btn=>btn.addEventListener('click',()=>togglePasswordVisibility(btn)));setAuthMode('login');$('loginTab').addEventListener('click',()=>setAuthMode('login'));$('registerTab').addEventListener('click',()=>setAuthMode('register'));$('authForm').addEventListener('submit',handleAuth);$('authForm').dataset.tfAuthBound='1';
 $('tfAdsInterestChoices').addEventListener('change',refreshInterestAvailability);
+$('tfAdsAudienceAll').addEventListener('change',()=>{if($('tfAdsAudienceAll').checked)void selectGeneralAudience()});
+$('tfAdsAudienceSpecific').addEventListener('change',()=>{if($('tfAdsAudienceSpecific').checked){mediaUnsaved=true;refreshInterestAvailability()}});
 $('tfAdsClearInterestFilter').addEventListener('click',()=>void clearInterestFilterByChoice());
 $('profilePhotoInput').addEventListener('change',e=>void showPhotoPreview(e.target.files?.[0]||null));
 $('sidebarPhotoButton').addEventListener('click',()=>$('sidebarPhotoInput').click());

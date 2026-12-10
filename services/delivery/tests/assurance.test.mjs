@@ -216,3 +216,26 @@ test("motor real: campaña general elegible selecciona el anuncio; cuatro intere
  target=[];const result=await choose(request(),db);
  assert.equal(result.campaignId,id);assert.equal(result.adId,ad);assert.equal(result.selectionToken,token);assert.equal(registered,1);
 });
+
+test("Para todos es el modo inicial y no altera intereses históricos al editar",()=>{
+ assert.match(interfaceHTML,/id="tfAdsAudienceAll"[^>]*value="all" checked/);
+ assert.match(interfaceHTML,/id="tfAdsAudienceSpecific"[^>]*value="interests"/);
+ assert.match(interfaceHTML,/id="tfAdsInterestChoices"[^>]* hidden/);
+ assert.match(interfaceHTML,/setLegacyCampaignRadius\(0\);setCampaignInterests\(\)/);
+ assert.match(interfaceHTML,/editingId=id;mediaDraftId=id;objective=c\.objective\|\|'awareness';setCampaignInterests\(c\.interestTopics\)/);
+ assert.match(interfaceHTML,/interestTopics:readCampaignInterests\(\),country:/);
+ assert.match(interfaceHTML,/preferred\.country\|\|'ALL'/);
+ assert.match(interfaceHTML,/if\(!audienceModeValid\(\)\)/);
+ const fields={tfAdsAudienceAll:{checked:true},tfAdsAudienceSpecific:{checked:false},tfAdsInterestChoices:{children:[],replaceChildren(){this.children=[]},append(n){this.children.push(n)}}};
+ const context={$:id=>fields[id],qa:()=>fields.tfAdsInterestChoices.children.map(n=>n.children[0]).filter(n=>n.checked),TF_AD_INTERESTS:{technology:"Tecnología",food:"Comida"},TF_AD_DELIVERY_TOPICS:new Set(["technology","food"]),refreshInterestAvailability:()=>{},document:{createElement:()=>({children:[],append(...x){this.children.push(...x)}}),createTextNode:x=>x}};
+ const start=interfaceHTML.indexOf("function normalizeInterests("),end=interfaceHTML.indexOf("let tfAdsInterestInventory",start);
+ const a=interfaceHTML.indexOf("function setCampaignInterests("),z=interfaceHTML.indexOf("const GEO_INVENTORY_URL",a);
+ const u=interfaceHTML.indexOf("function audienceModeValid("),v=interfaceHTML.indexOf("async function selectGeneralAudience(",u);
+ runInNewContext(interfaceHTML.slice(start,end)+interfaceHTML.slice(a,z)+interfaceHTML.slice(u,v),context);
+ context.setCampaignInterests();assert.equal(fields.tfAdsAudienceAll.checked,true);assert.equal(context.readCampaignInterests().length,0);
+ context.setCampaignInterests(["technology","food"]);assert.equal(fields.tfAdsAudienceSpecific.checked,true);assert.equal(context.readCampaignInterests().length,2);
+ fields.tfAdsInterestChoices.children.forEach(n=>n.children[0].checked=false);assert.equal(context.audienceModeValid(),false);
+ context.setCampaignInterests([]);assert.equal(context.audienceModeValid(),true);
+ assert.equal(implementation().interestsForPersonalization([],[],null),true);
+ assert.equal(implementation().interestsForPersonalization(["technology"],[],null),false);
+});
