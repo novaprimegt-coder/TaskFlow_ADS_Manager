@@ -4,13 +4,21 @@ CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE TABLE public.taskflow_ads_delivery_campaigns(
  campaign_id text PRIMARY KEY, owner_uid text NOT NULL,
+ is_eligible boolean NOT NULL DEFAULT true,
  impression_goal integer NOT NULL DEFAULT 0,
  goal_delivered integer NOT NULL DEFAULT 0,
  goal_approved_at timestamptz,
  end_date date
 );
 CREATE TABLE public.taskflow_ads_delivery_selections(
- campaign_id text NOT NULL,impression_at timestamptz
+ selection_token uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ campaign_id text NOT NULL,
+ session_hash text,
+ creative_id text,
+ slot text,
+ selected_at timestamptz NOT NULL DEFAULT now(),
+ impression_at timestamptz,
+ click_at timestamptz
 );
 CREATE TABLE public.taskflow_ads_daily_charges(
  campaign_id text NOT NULL,charge_day date NOT NULL,
