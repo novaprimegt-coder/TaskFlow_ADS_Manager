@@ -8,12 +8,14 @@ on:
       - "services/delivery/**"
       - "ads-manager-modules.js"
       - "ads-paypal-wallet.js"
+      - "index.html"
       - ".github/workflows/ads-delivery-assurance-v12.yml"
   pull_request:
     paths:
       - "services/delivery/**"
       - "ads-manager-modules.js"
       - "ads-paypal-wallet.js"
+      - "index.html"
       - ".github/workflows/ads-delivery-assurance-v12.yml"
   workflow_dispatch:
 permissions:
@@ -61,4 +63,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f services/delivery/tests/bootstrap.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/credits_v12.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/credits_v12.sql
+          psql -v ON_ERROR_STOP=1 -f services/delivery/viewability_v12.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/tests/assertions.sql
