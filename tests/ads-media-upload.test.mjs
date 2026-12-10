@@ -47,7 +47,7 @@ test("se verifica tamaño y metadatos remotos antes de confirmar",()=>{
  assert.match(html,/result\.ref\.getMetadata\(\)/);
  assert.match(html,/Number\(storedMeta\.size\)!==ad\._blob\.size/);
  assert.match(html,/await probeCreativeMedia\(candidate\.src/);
- assert.match(html,/uploaded=candidate;break/);
+ assert.match(html,/uploaded=candidate;combinedProgress\('delivery',100\);break/);
  assert.match(html,/tfLoadRetries/);
 });
 

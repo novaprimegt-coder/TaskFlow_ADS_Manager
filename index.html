@@ -3234,7 +3234,7 @@ function backgroundUploadStatus(value,type=''){
  if(!uploadOwnerMatches(job)||!job.minimized)return;
  const panel=$('tfBackgroundUpload'),bar=$('tfBackgroundProgress');
  panel.hidden=false;
- $('tfBackgroundTitle').textContent=job.state==='done'?'Carga finalizada':job.state==='error'?'Carga pendiente':'Cargando publicidad en segundo plano';
+ $('tfBackgroundTitle').textContent=job.state==='done'?(job.pending?'Guardado con pendientes':'Carga finalizada'):job.state==='error'?'Carga pendiente':'Cargando publicidad en segundo plano';
  $('tfBackgroundStatus').textContent=value||'Preparando archivos…';
  const percent=String(value||'').match(/(\d{1,3})\s*%/);
  bar.hidden=job.state!=='running'||type==='error';
@@ -4950,7 +4950,7 @@ function validMediaCoordinates(campaignId,ad){
  if(!currentUser?.id||!ad?.id||!['banner','entry','interaction'].includes(ad._placement||selectedPlacement()))throw new Error('Datos del archivo incompletos.');
  for(const value of [currentUser.id,campaignId,ad.id])if(!/^[a-zA-Z0-9_-]+$/.test(String(value||'')))throw new Error('Identificador de archivo inválido.');
 }
-async function storeMediaInFirebase(campaignId,ad,placement){
+async function storeMediaInFirebase(campaignId,ad,placement,onProgress=null){
  if(!fbAuth?.currentUser||!fbStorage)throw new Error('No se pudo conectar con el almacenamiento de anuncios.');
  const uid=currentUser?.id;
  if(fbAuth.currentUser.uid!==uid)throw new Error('La sesión ha cambiado. Inicia sesión nuevamente.');
@@ -4984,8 +4984,8 @@ async function storeMediaInFirebase(campaignId,ad,placement){
     const sent=Number(snapshot.bytesTransferred)||0,total=Number(snapshot.totalBytes)||0;
     if(sent>bytesSeen){bytesSeen=sent;resetIdle()}
     const percent=total?Math.min(100,Math.round(100*sent/total)):0;
-    setMediaStatus('Cargando archivo: '+percent+' % · '+(ad.mediaMeta?.name||'Creativo'));
-    if(!$('campaignModal').hidden)msg('Cargando archivo publicitario: '+percent+' %...');
+    if(onProgress)onProgress(percent);
+    else{setMediaStatus('Cargando archivo: '+percent+' % · '+(ad.mediaMeta?.name||'Creativo'));if(!$('campaignModal').hidden)msg('Cargando archivo publicitario: '+percent+' %...');}
    },error=>finish(error),()=>finish(null,task.snapshot));
    if(done)cleanup();
   });
@@ -4995,6 +4995,7 @@ async function storeMediaInFirebase(campaignId,ad,placement){
   return {src:url,storagePath:path};
  }catch(error){console.warn('No se completó la carga del creativo:',error?.code||error?.message);throw error}
 }
+const confirmedDeliveryCopies=new WeakMap();
 function parallelMediaAllowed(file,connection){
  if(connection?.saveData||['slow-2g','2g','3g'].includes(connection?.effectiveType))return false;
  return file.size<=2*1024*1024||!!connection&&Number.isFinite(connection.downlink)&&connection.downlink>=10;
@@ -5027,7 +5028,8 @@ async function uploadCreative(campaignId,ad,placement){
  const providers=isVertical&&ad._blob.size>5*1024*1024&&ad._blob.size<=90*1024*1024?['firebase','blob']:['blob','firebase'];
  // Preserve the original in Drive before confirming a new creative.
  if(typeof window.TaskFlowAdsDriveArchive!=='function')throw new Error('La conexión con Google Drive no está disponible. El archivo se conserva.');
- const parallel=parallelMediaAllowed(ad._blob,navigator.connection);
+ const originalFile=ad._blob,copyScope=[ownerUid,campaignId,ad.id,kind].join('|');
+ const parallel=parallelMediaAllowed(originalFile,navigator.connection);
  let archivePercent=0,deliveryPercent=0;
  function combinedProgress(phase,p){
   const value=Math.max(0,Math.min(100,Math.round(Number(p)||0)));
@@ -5036,6 +5038,7 @@ async function uploadCreative(campaignId,ad,placement){
   setMediaStatus(line);msg(line);
  }
  const archiveOriginal=async()=>{
+ if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw Error('La sesión cambió.');
  const archiveCtrl=new AbortController(),archiveTimeout=setTimeout(()=>archiveCtrl.abort(),uploadLimitMs);
  let archive;
  try{
@@ -5046,6 +5049,8 @@ async function uploadCreative(campaignId,ad,placement){
  };
  const uploadDelivery=async()=>{
  if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw new Error('La sesión cambió; el archivo original se conserva.');
+ const previousCopy=confirmedDeliveryCopies.get(originalFile);
+ if(previousCopy?.scope===copyScope){combinedProgress('delivery',100);return previousCopy.value;}
  const errors=[];
  const attemptBlob=async()=>{
   if(typeof window.TaskFlowAdsFileUpload!=='function')throw new Error('Servicio de carga Blob no disponible.');
@@ -5074,7 +5079,7 @@ async function uploadCreative(campaignId,ad,placement){
  };
  const attemptFirebase=async()=>{
   if(!fbStorage)throw new Error('Almacenamiento reanudable no disponible.');
-  const result=await storeMediaInFirebase(campaignId,ad,kind);
+  const result=await storeMediaInFirebase(campaignId,ad,kind,p=>combinedProgress('delivery',p));
   if(!result||!/^https:\/\//i.test(result.src||'')||!String(result.storagePath||'').startsWith(firebasePrefix))throw new Error('Firebase no confirmó una subida válida.');
   return result;
  };
@@ -5104,6 +5109,8 @@ async function uploadCreative(campaignId,ad,placement){
   setMediaStatus('Error al cargar: '+creativeName+'.'+reason+' El archivo permanece seleccionado.','error');
   throw new Error('No se pudo cargar el archivo.'+reason+' Comprueba la conexión y vuelve a guardar; no necesitas seleccionar el archivo nuevamente.');
  }
+ if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw Error('La sesión cambió.');
+ confirmedDeliveryCopies.set(originalFile,{scope:copyScope,value:uploaded});
  return uploaded;
  };
  const {archive,uploaded}=await completeMediaCopies(archiveOriginal,uploadDelivery,parallel);
@@ -5112,6 +5119,7 @@ async function uploadCreative(campaignId,ad,placement){
  ad.storagePath=uploaded.storagePath;
  ad.mediaMeta={...ad.mediaMeta,driveArchiveId:archive.archiveId};
  ad.pendingMediaLocal=false;
+ confirmedDeliveryCopies.delete(originalFile);
  ad._blob=null;
  if(currentAdDraftId===ad.id){pendingMedia=null;existingMediaMeta=ad.mediaMeta||null;}
  setMediaStatus('Archivo cargado correctamente · '+creativeName,'ok');
@@ -5338,7 +5346,7 @@ let remoteSaved=false;
   const pending=ads.some(a=>a.pendingMediaLocal);
    // La copia local se conserva incluso después de confirmar la sincronización.
    const outcome=remoteSaved&&!pending?'Borrador y archivos guardados en tu cuenta.':pending?'Borrador guardado; hay archivos pendientes en este dispositivo.':'Borrador guardado en este dispositivo; pendiente de sincronizar.';
-   finishBackgroundUpload(job,true,outcome);toast(outcome);
+   job.pending=!remoteSaved||pending;finishBackgroundUpload(job,true,outcome);toast(outcome);
  }catch(e){console.error(e);if(uploadOwnerMatches(job)){const message='No se pudo guardar el borrador: '+(e?.message||'Inténtalo de nuevo.');msg(message,'error');finishBackgroundUpload(job,false,message)}}
  finally{mediaSaveBusy=false;setMediaEditorLock(false);btn.disabled=false;next.disabled=false}
 }
