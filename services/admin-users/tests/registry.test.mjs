@@ -193,3 +193,23 @@ test("El menú no se otorga a cuentas comerciales corrientes ni filtra UID priva
  assert.match(commercialSync,/taskflow-admin-users\/ads\/sync/);
  assert.doesNotMatch(commercialSync,/SUPABASE_SERVICE_ROLE_KEY|SUPABASE_SECRET_KEYS|password/);
 });
+
+test("La navegación Usuarios está limitada a la cuenta Firebase central",()=>{
+ const start=index.indexOf("function centralUsersAccount(){");
+ const end=index.indexOf("\n}",start)+2;
+ assert.ok(start>=0&&end>start,"No se encontró el control de autorización central");
+ const code=index.slice(start,end);
+ function visible({email="taskflowgt.oficial@gmail.com",verified=true,admin=false,matchUid=true}={}){
+  const auth={uid:"owner",email,emailVerified:verified};
+  return runInNewContext(code+";centralUsersAccount()",{
+   CENTRAL_USERS_EMAIL:"taskflowgt.oficial@gmail.com",
+   fbAuth:{currentUser:auth},currentUser:{id:matchUid?"owner":"other"},
+   isAdsAdmin:admin
+  });
+ }
+ assert.equal(visible(),true);
+ assert.equal(visible({email:"another@gmail.com",admin:true}),false);
+ assert.equal(visible({email:"taskflowgt.oficial@gmail.com",verified:false,admin:false}),false);
+ assert.equal(visible({email:"taskflowgt.oficial@gmail.com",verified:false,admin:true}),true);
+ assert.equal(visible({matchUid:false}),false);
+});
