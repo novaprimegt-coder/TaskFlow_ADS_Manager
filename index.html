@@ -4139,7 +4139,7 @@ function renderModule(name){const root=$('moduleContent');if(!root)return;if(win
    });
    watchAdminReview();
    const registeredAdminUid=currentUser?.id;
-   void import('./taskflow-ads-admin-users-v1.js?registry=20261209-v1').then(module=>{
+   void import('./taskflow-ads-admin-users-v1.js?registry=20261209-historical-v2').then(module=>{
     if(!isAdsAdmin||!currentUser||fbAuth?.currentUser?.uid!==registeredAdminUid)return;
     const panel=$('tfRegisteredUsersPanel');
     if(!panel||!panel.isConnected)return;
