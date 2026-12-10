@@ -10,7 +10,8 @@ const TABLE="taskflow_admin_registered_users";
 const ADS_TABLE="taskflow_ads_registered_users";
 const CENTRAL_EMAIL="taskflowgt.oficial@gmail.com";
 function centralAdmin(account){
- return account.admin===true&&account.email.toLowerCase()===CENTRAL_EMAIL;
+ return account.email.toLowerCase()===CENTRAL_EMAIL&&
+  (account.admin===true||account.emailVerified===true);
 }
 function response(req,status,data){
  const headers=new Headers({"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"});
