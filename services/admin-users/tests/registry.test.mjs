@@ -106,7 +106,11 @@ test("El panel administrativo requiere permiso firmado y no expone vistas a anun
  assert.match(index,/if\(!isAdsAdmin\)/);
  assert.match(index,/getAdminClaim\(admin\)/);
  assert.match(index,/tfRegisteredUsersPanel/);
- assert.match(adminUi,/No es el censo histórico completo/); // No confundir cuentas sincronizadas con censo Firebase.
- assert.match(adminUi,/cuentas sincronizadas/);
+ assert.match(adminUi,/Sin inicio de sesión posterior confirmado/);
+ assert.match(adminUi,/cuentas registradas/);
+ assert.match(adminUi,/Cuenta histórica de Firebase/);
+ assert.match(adminUi,/!user\.last_seen_at/);
+ assert.match(index,/registry=20261209-historical-v2/);
+ assert.match(sql,/ALTER COLUMN last_seen_at DROP NOT NULL/);
  assert.doesNotMatch(adminUi,/innerHTML\s*=/);
 });
