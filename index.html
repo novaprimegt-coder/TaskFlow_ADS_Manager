@@ -2330,6 +2330,16 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 @media(max-width:680px){#campaignModal .wizard{grid-template-rows:auto minmax(0,1fr)!important;min-height:0!important}#campaignModal .steps{min-height:0}#campaignModal .tf-launch-actions{display:grid;grid-template-columns:minmax(64px,.65fr) minmax(0,2fr)}#campaignModal .tf-launch-actions .wizard-right{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#campaignModal .tf-launch-footer button{font-size:12px!important;padding:9px 7px!important}}
 @media(max-width:340px){#campaignModal .tf-launch-actions{grid-template-columns:1fr}#campaignModal .tf-launch-actions #backBtn{min-height:36px}}
 </style>
+<style id="tf-background-uploads-v1218">
+#tfBackgroundMinimize[hidden],#tfBackgroundUpload[hidden],#tfBackgroundProgress[hidden],#tfBackgroundDismiss[hidden],#tfBackgroundOpen[hidden]{display:none!important}
+#campaignModal .tf-background-minimize{min-height:38px!important;width:100%;font-size:12px!important}
+.tf-background-upload{position:fixed;z-index:900;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(360px,calc(100vw - 24px));box-sizing:border-box;display:grid;gap:8px;padding:14px;background:#0c263e;color:#e8f6ff;border:1px solid #407ba2;border-radius:14px;box-shadow:0 8px 30px #0007;font-size:13px}
+.tf-background-upload strong{font-size:15px}
+.tf-background-upload p{margin:0;line-height:1.4;overflow-wrap:anywhere;max-height:100px;overflow:auto}
+.tf-background-upload progress{width:100%;height:9px;accent-color:#24c8ef}
+.tf-background-actions{display:flex;gap:8px;flex-wrap:wrap}
+.tf-background-actions button{min-height:40px;flex:1;white-space:normal}
+</style>
 </head>
 <body>
 
@@ -2627,12 +2637,13 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <div class="review" id="review"></div>
 </section>
 <footer class="wizard-footer tf-launch-footer">
-<div id="campaignProgressPanel" class="tf-launch-progress" hidden><p class="form-message" id="campaignMessage" role="status" aria-live="polite"></p><progress id="campaignProgress" aria-label="Progreso de carga publicitaria" max="100" hidden></progress></div>
+<div id="campaignProgressPanel" class="tf-launch-progress" hidden><p class="form-message" id="campaignMessage" role="status" aria-live="polite"></p><progress id="campaignProgress" aria-label="Progreso de carga publicitaria" max="100" hidden></progress><button class="secondary tf-background-minimize" id="tfBackgroundMinimize" type="button" hidden>Continuar en segundo plano</button></div>
 <div class="tf-launch-actions"><button class="secondary" disabled="" id="backBtn" type="button">Atrás</button><div class="wizard-right"><button class="ghost" id="draftBtn" type="button">Guardar borrador</button><button class="primary" id="nextBtn" type="button">Continuar</button></div></div></footer>
 </form>
 </div>
 </div>
 </div>
+<aside id="tfBackgroundUpload" class="tf-background-upload" hidden aria-label="Carga publicitaria en segundo plano"><strong id="tfBackgroundTitle">Cargando publicidad</strong><p id="tfBackgroundStatus" role="status" aria-live="polite"></p><progress id="tfBackgroundProgress" max="100" aria-label="Progreso de carga" hidden></progress><div class="tf-background-actions"><button class="secondary" id="tfBackgroundOpen" type="button">Ver progreso</button><button class="secondary" id="tfBackgroundDismiss" type="button" hidden>Cerrar</button></div></aside>
 <div class="toast" id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/12.18.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.18.0/firebase-auth-compat.js"></script>
@@ -3197,14 +3208,75 @@ function clean(v){return String(v==null?'':v).trim()}function money(v){return ne
  bar.hidden=!value||type==='error'||(!mediaSaveBusy&&!percent);
  if(percent)bar.value=Math.max(0,Math.min(100,Number(percent[1])));
  else bar.removeAttribute('value');
+ if(mediaSaveBusy)backgroundUploadStatus(value,type);
 }function authMsg(text,type=''){const e=$('authMessage');e.textContent=text||'';e.className='form-message'+(type?' '+type:'')}
 function readJSON(key,fallback){try{const v=localStorage.getItem(key);return v?JSON.parse(v):fallback}catch(_){return fallback}}function writeJSON(key,v){try{localStorage.setItem(key,JSON.stringify(v));return true}catch(_){return false}}
 // V14: conservamos creativos seleccionados mientras la campaña sigue como borrador.
 // IndexedDB es local al navegador: Firestore sincroniza datos, NO estos archivos binarios.
 const ADS_DRAFT_DB='tf_ads_draft_files_v1';
 let mediaDraftId=null,mediaSelectionBusy=false,mediaSaveBusy=false,mediaUnsaved=false;
+let backgroundUpload=null;
+function uploadOwnerMatches(job){
+ return !!job&&currentUser?.id===job.uid&&fbAuth?.currentUser?.uid===job.uid&&!job.invalid;
+}
+function assertBackgroundOwner(job){
+ if(!uploadOwnerMatches(job))throw Error('La sesión cambió. El archivo se conserva en la cuenta original.');
+}
+function beginBackgroundUpload(id,mode){
+ const job={id,uid:currentUser.id,mode,minimized:false,state:'running',invalid:false};
+ backgroundUpload=job;
+ $('tfBackgroundMinimize').hidden=false;
+ $('tfBackgroundUpload').hidden=true;
+ return job;
+}
+function backgroundUploadStatus(value,type=''){
+ const job=backgroundUpload;
+ if(!uploadOwnerMatches(job)||!job.minimized)return;
+ const panel=$('tfBackgroundUpload'),bar=$('tfBackgroundProgress');
+ panel.hidden=false;
+ $('tfBackgroundTitle').textContent=job.state==='done'?'Carga finalizada':job.state==='error'?'Carga pendiente':'Cargando publicidad en segundo plano';
+ $('tfBackgroundStatus').textContent=value||'Preparando archivos…';
+ const percent=String(value||'').match(/(\d{1,3})\s*%/);
+ bar.hidden=job.state!=='running'||type==='error';
+ if(percent)bar.value=Math.max(0,Math.min(100,Number(percent[1])));else bar.removeAttribute('value');
+ $('tfBackgroundOpen').hidden=job.state==='done';
+ $('tfBackgroundOpen').textContent=job.state==='error'?'Revisar carga':'Ver progreso';
+ $('tfBackgroundDismiss').hidden=job.state!=='done';
+}
+function minimizeBackgroundUpload(){
+ const job=backgroundUpload;
+ if(!mediaSaveBusy||job?.state!=='running'||!uploadOwnerMatches(job))return false;
+ job.minimized=true;
+ // Do not close/reset the editor, revoke the preview or cancel its promises.
+ $('campaignModal').hidden=true;
+ backgroundUploadStatus($('campaignMessage').textContent);
+ return true;
+}
+function openBackgroundUpload(){
+ const job=backgroundUpload;
+ if(!uploadOwnerMatches(job)||!job.minimized||job.state==='done')return false;
+ job.minimized=false;
+ $('tfBackgroundUpload').hidden=true;
+ $('campaignModal').hidden=false;
+ if(job.state==='error')backgroundUpload=null;
+ return true;
+}
+function finishBackgroundUpload(job,ok,message){
+ if(backgroundUpload!==job||!uploadOwnerMatches(job))return;
+ job.state=ok?'done':'error';
+ $('tfBackgroundMinimize').hidden=true;
+ if(job.minimized)backgroundUploadStatus(message,ok?'':'error');
+ else backgroundUpload=null;
+}
+function backgroundCampaignLocked(id){
+ return backgroundUpload?.state==='running'&&backgroundUpload.uid===currentUser?.id&&backgroundUpload.id===id;
+}
+$('tfBackgroundMinimize').addEventListener('click',minimizeBackgroundUpload);
+$('tfBackgroundOpen').addEventListener('click',openBackgroundUpload);
+$('tfBackgroundDismiss').addEventListener('click',()=>{if(backgroundUpload?.state==='done'){backgroundUpload=null;$('tfBackgroundUpload').hidden=true}});
+
 function mediaEditorBusy(){return mediaSelectionBusy||mediaSaveBusy}
-function setMediaEditorLock(locked){for(const el of qa('#campaignForm input, #campaignForm select, #campaignForm textarea, #campaignForm button, .steps button, #backBtn')){if(locked){if(!el.disabled){el.disabled=true;el.dataset.tfMediaLocked='1'}}else if(el.dataset.tfMediaLocked==='1'){delete el.dataset.tfMediaLocked;el.disabled=false}}}
+function setMediaEditorLock(locked){for(const el of qa('#campaignForm input, #campaignForm select, #campaignForm textarea, #campaignForm button, .steps button, #backBtn')){if(el.id==='tfBackgroundMinimize')continue;if(locked){if(!el.disabled){el.disabled=true;el.dataset.tfMediaLocked='1'}}else if(el.dataset.tfMediaLocked==='1'){delete el.dataset.tfMediaLocked;el.disabled=false}}}
 function mediaEditorCampaignId(){return editingId||mediaDraftId||(mediaDraftId=makeId())}
 function draftMediaKey(campaignId,adId){return (currentUser?.id||'guest')+'/'+campaignId+'/'+adId}
 function openDraftMediaDB(){return new Promise((resolve,reject)=>{
@@ -3963,7 +4035,7 @@ function enterApp(){
  $('authView').hidden=true;$('appView').hidden=false;$('topCompany').textContent=currentUser.company;$('accountName').textContent=currentUser.name;$('accountEmail').textContent=currentUser.email;$('accountInitials').textContent=initials(currentUser.name,currentUser.email);renderBusinessAvatar();loadCampaigns();void loadCommercialStatus(true);animateApp()
 }
 async function logout(){
- if(mediaEditorBusy()||mediaUnsaved||profilePhotoBusy){toast('Guarda los archivos pendientes antes de cerrar sesión.');return}
+ if(mediaEditorBusy()||mediaUnsaved||backgroundUpload?.state==='error'||profilePhotoBusy){toast('Guarda los archivos pendientes antes de cerrar sesión.');return}
  if(!fbAuth)return;
  try{
   await fbAuth.signOut();
@@ -3980,6 +4052,7 @@ async function handleAuthState(user){
  const generation=campaignWatchGeneration;
  const isCurrent=()=>generation===campaignWatchGeneration&&fbAuth?.currentUser?.uid===user?.uid;
  if(!user||currentUser?.id!==user.uid){
+  if(backgroundUpload&&backgroundUpload.uid!==user?.uid){backgroundUpload.invalid=true;backgroundUpload=null;$('tfBackgroundUpload').hidden=true;$('tfBackgroundMinimize').hidden=true;}
   campaigns=[];selectedCampaignIds.clear();isAdsAdmin=false;currentUser=null;
   if(!$('campaignModal').hidden)closeModal();
   editingId=null;$('appView').hidden=true;
@@ -4785,7 +4858,7 @@ function updateCreativeRules(resetFile=false){
  updateSoundVisibility()
 }
 function updateSoundVisibility(){const meta=pendingMedia?.meta||existingMediaMeta;$('soundField').hidden=!(meta&&meta.kind==='video')}
-function setMediaStatus(text,type=''){$('mediaStatus').textContent=text;$('mediaStatus').className='media-status'+(type?' '+type:'')}
+function setMediaStatus(text,type=''){$('mediaStatus').textContent=text;$('mediaStatus').className='media-status'+(type?' '+type:'');if(mediaSaveBusy)backgroundUploadStatus(text,type)}
 function clearPreview(){if(currentPreviewUrl){URL.revokeObjectURL(currentPreviewUrl);currentPreviewUrl=null}$('mediaFrame').innerHTML='<div class="media-placeholder">Vista previa del creativo.<br>El sistema valida formato, dimensiones y duración antes de guardar.</div>'}
 function probeCreativeMedia(url,isVideo,timeoutMs=25000){
  return new Promise((resolve,reject)=>{
@@ -4922,6 +4995,17 @@ async function storeMediaInFirebase(campaignId,ad,placement){
   return {src:url,storagePath:path};
  }catch(error){console.warn('No se completó la carga del creativo:',error?.code||error?.message);throw error}
 }
+function parallelMediaAllowed(file,connection){
+ if(connection?.saveData||['slow-2g','2g','3g'].includes(connection?.effectiveType))return false;
+ return file.size<=2*1024*1024||!!connection&&Number.isFinite(connection.downlink)&&connection.downlink>=10;
+}
+async function completeMediaCopies(archiveOriginal,uploadDelivery,parallel){
+ if(!parallel){const archive=await archiveOriginal();return {archive,uploaded:await uploadDelivery()}}
+ const [a,b]=await Promise.allSettled([Promise.resolve().then(archiveOriginal),Promise.resolve().then(uploadDelivery)]);
+ if(a.status==='rejected')throw a.reason;
+ if(b.status==='rejected')throw b.reason;
+ return {archive:a.value,uploaded:b.value};
+}
 async function uploadCreative(campaignId,ad,placement){
  if(!ad._blob)return ad.src||'';
  if(ad._blob.size>MEDIA_MAX_BYTES)throw new Error('El archivo supera el límite de 500 MB.');
@@ -4943,12 +5027,24 @@ async function uploadCreative(campaignId,ad,placement){
  const providers=isVertical&&ad._blob.size>5*1024*1024&&ad._blob.size<=90*1024*1024?['firebase','blob']:['blob','firebase'];
  // Preserve the original in Drive before confirming a new creative.
  if(typeof window.TaskFlowAdsDriveArchive!=='function')throw new Error('La conexión con Google Drive no está disponible. El archivo se conserva.');
+ const parallel=parallelMediaAllowed(ad._blob,navigator.connection);
+ let archivePercent=0,deliveryPercent=0;
+ function combinedProgress(phase,p){
+  const value=Math.max(0,Math.min(100,Math.round(Number(p)||0)));
+  if(phase==='drive')archivePercent=value;else deliveryPercent=value;
+  const line='Cargando publicidad: '+Math.round((archivePercent+deliveryPercent)/2)+' % · Drive '+archivePercent+' % · Entrega '+deliveryPercent+' %';
+  setMediaStatus(line);msg(line);
+ }
+ const archiveOriginal=async()=>{
  const archiveCtrl=new AbortController(),archiveTimeout=setTimeout(()=>archiveCtrl.abort(),uploadLimitMs);
  let archive;
  try{
-  archive=await window.TaskFlowAdsDriveArchive({file:ad._blob,user,campaignId,adId:ad.id,placement:kind,signal:archiveCtrl.signal,progress:p=>{setMediaStatus('Guardando original en Drive: '+p+' % · '+creativeName);if(!$('campaignModal').hidden)msg('Guardando original: '+p+' %...')}});
+  archive=await window.TaskFlowAdsDriveArchive({file:ad._blob,user,campaignId,adId:ad.id,placement:kind,signal:archiveCtrl.signal,progress:p=>combinedProgress('drive',p)});
  }catch(error){setMediaStatus('Google Drive no confirmó el original. El archivo sigue seleccionado.','error');throw new Error('No se pudo confirmar el original en Google Drive. Vuelve a guardar sin seleccionar el archivo nuevamente.')}
  finally{clearTimeout(archiveTimeout);archiveCtrl.abort()}
+ return archive;
+ };
+ const uploadDelivery=async()=>{
  if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw new Error('La sesión cambió; el archivo original se conserva.');
  const errors=[];
  const attemptBlob=async()=>{
@@ -4969,8 +5065,7 @@ async function uploadCreative(campaignId,ad,placement){
     progress:pct=>{
      const p=Math.max(0,Math.min(100,Math.round(Number(pct)||0)));
      if(p>lastProgress){lastProgress=p;resetWatchdog()}
-     setMediaStatus('Cargando archivo: '+p+' % · '+creativeName);
-     if(!$('campaignModal').hidden)msg('Cargando archivo publicitario: '+p+' %...');
+     combinedProgress('delivery',p);
     }
    }),uploadLimitMs+5000,'Se agotó el tiempo de carga por Blob.');
    if(!response||!/^https:\/\//i.test(response.src||'')||!String(response.storagePath||'').startsWith('blob:'+prefix))throw new Error('Blob no confirmó una subida válida.');
@@ -4995,7 +5090,7 @@ async function uploadCreative(campaignId,ad,placement){
     if(candidate){
      const info=await probeCreativeMedia(candidate.src,ad.mediaMeta.kind==='video',40000);
      if(!creativeSizeAllowed(info.width,info.height,spec)||(ad.mediaMeta.kind==='video'&&(!Number.isFinite(info.duration)||Math.abs(info.duration-ad.mediaMeta.duration)>0.25)))throw new Error('El archivo remoto no coincide con el creativo original.');
-     uploaded=candidate;break;
+     uploaded=candidate;combinedProgress('delivery',100);break;
     }
   }catch(error){
    errors.push({provider,code:String(error?.code||''),message:String(error?.message||'')});
@@ -5009,6 +5104,9 @@ async function uploadCreative(campaignId,ad,placement){
   setMediaStatus('Error al cargar: '+creativeName+'.'+reason+' El archivo permanece seleccionado.','error');
   throw new Error('No se pudo cargar el archivo.'+reason+' Comprueba la conexión y vuelve a guardar; no necesitas seleccionar el archivo nuevamente.');
  }
+ return uploaded;
+ };
+ const {archive,uploaded}=await completeMediaCopies(archiveOriginal,uploadDelivery,parallel);
  if(currentUser?.id!==user.uid||fbAuth?.currentUser?.uid!==user.uid)throw new Error('La sesión cambió; el archivo original se conserva.');
  ad.src=uploaded.src;
  ad.storagePath=uploaded.storagePath;
@@ -5052,8 +5150,9 @@ function resetForm(){
  updateCreativeRules(true);renderAdDraftList();renderBudgetAllocation();msg('');
  $('modalEyebrow').textContent='Nueva campaña';$('modalTitle').textContent='Crear campaña publicitaria';setStep(1);
 }
-function openNew(){if(mediaEditorBusy()||!$('campaignModal').hidden)return;resetForm();$('campaignModal').hidden=false}
+function openNew(){if(backgroundUpload?.state==='error'){openBackgroundUpload();return}if(mediaEditorBusy()||!$('campaignModal').hidden)return;resetForm();$('campaignModal').hidden=false}
 async function openEdit(id){
+ if(backgroundUpload?.state==='error'){openBackgroundUpload();return}
  if(mediaEditorBusy()||!$('campaignModal').hidden)return;
  const c=campaigns.find(x=>x.id===id);if(!c)return;
  resetForm();editingId=id;mediaDraftId=id;objective=c.objective||'awareness';setCampaignInterests(c.interestTopics);
@@ -5069,8 +5168,8 @@ async function openEdit(id){
  setStep(1);renderBudgetAllocation();
 }
 function closeModal(){if(currentPreviewUrl){URL.revokeObjectURL(currentPreviewUrl);currentPreviewUrl=null}$('campaignModal').hidden=true;mediaUnsaved=false}
-function requestCloseMediaEditor(){if(mediaEditorBusy()){toast('Espera a que termine la comprobación o carga del archivo.');return}if(mediaUnsaved){toast('Guarda la campaña o el borrador para conservar los cambios de tus archivos.');return}closeModal()}
-window.addEventListener('beforeunload',e=>{if(mediaEditorBusy()||mediaUnsaved){e.preventDefault();e.returnValue=''}});
+function requestCloseMediaEditor(){if(mediaSaveBusy&&minimizeBackgroundUpload())return;if(mediaEditorBusy()){toast('Espera a que termine la comprobación o carga del archivo.');return}if(mediaUnsaved){toast('Guarda la campaña o el borrador para conservar los cambios de tus archivos.');return}closeModal()}
+window.addEventListener('beforeunload',e=>{if(mediaEditorBusy()||mediaUnsaved||backgroundUpload?.state==='error'){e.preventDefault();e.returnValue=''}});
 function validateStep(){
  if(mediaEditorBusy())return false;
  msg('');
@@ -5129,24 +5228,29 @@ async function saveCampaign(){
  if(step===4)commitCurrentAd();if(!validateStep())return;
  const existing=editingId?campaigns.find(c=>c.id===editingId):null;
  const id=mediaEditorCampaignId(),mode=currentBudgetMode();
+ const job=beginBackgroundUpload(id,'launch');
  mediaSaveBusy=true;setMediaEditorLock(true);
  $('nextBtn').disabled=true;$('draftBtn').disabled=true;
  try{
   const cleanAds=[];
    try{await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.')}catch(e){console.warn('Copia local no disponible:',e?.message)}
    for(let i=0;i<adDrafts.length;i++){
+   assertBackgroundOwner(job);
    const a=adDrafts[i];
    msg('Preparando archivo '+(i+1)+' de '+adDrafts.length+'...');
    await confirmCreativeForLaunch(id,a,a.placement,objective);
    cleanAds.push({id:a.id,placement:a.placement,name:clean(a.name)||('Anuncio '+(i+1)),destination:clean(a.destination),sound:!!a.sound,mediaMeta:a.mediaMeta||null,src:a.src||'',storagePath:a.storagePath||'',createdAt:a.createdAt||now(),updatedAt:now()});
   }
+  assertBackgroundOwner(job);
   msg('Guardando datos de la campaña...');
   const first=cleanAds[0]||{},approvalStatus='pending';
   const c={id,ownerUid:currentUser.id,businessName:currentUser.company||'',name:clean($('campaignName').value),campaignGroup:clean($('campaignGroup').value)||clean($('campaignName').value),objective,status:'active',approvalStatus,placement:first.placement||defaultPlacement(),interestTopics:readCampaignInterests(),country:$('country').value,region:clean($('region').value),city:clean($('city').value),neighborhood:clean($('neighborhood').value),radius:Number($('radius').value)||0,ageMin:Number($('ageMin').value)||18,ageMax:Number($('ageMax').value)||65,budgetType:$('budgetType').value,budget:Number($('budgetAmount').value)||0,budgetDistribution:mode,abTest:$('abTest').checked,deliveryStrategy:$('deliveryStrategy').value,frequencyCap:Number($('frequencyCap').value),...currentImpressionFields(),start:$('startDate').value,end:$('endDate').value,ads:cleanAds,adCount:cleanAds.length,adName:first.name||'',destination:first.destination||'',sound:!!first.sound,mediaMeta:first.mediaMeta||null,createdAt:existing?.createdAt||now(),updatedAt:now()};
   if(!campaignReady(c))throw Error('No se confirmó la disponibilidad de todos los creativos.');
   await syncCampaignDoc(c);
+  assertBackgroundOwner(job);
   msg('Confirmando el estado de la campaña...');
   await syncPublicCampaign(c);
+  assertBackgroundOwner(job);
   // Activar y, si la sesión tiene autorización administrativa, validar la misma
   // campaña inmediatamente, sin depender del siguiente ciclo de la cola.
   let launchWarning='';
@@ -5158,19 +5262,22 @@ async function saveCampaign(){
     if(confirmed.exists){const remote=confirmed.data();c.approvalStatus=remote.approvalStatus||'pending';c.reviewedAt=remote.reviewedAt||'';c.reviewedBy=remote.reviewedBy||'';}
    }catch(error){launchWarning=String(error?.message||'Validación pendiente.');console.warn('ADS: revisión de lanzamiento pendiente',launchWarning)}
   }
+  assertBackgroundOwner(job);
   const idx=campaigns.findIndex(x=>x.id===id);
   if(idx>=0)campaigns[idx]=c;else campaigns.unshift(c);
   campaigns.sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
   msg('Comprobando la autorización real de entrega...');
   const result=await confirmLaunchDelivery(c);
-  saveCampaigns();renderAll();msg('');closeModal();showView('campaigns');editingId=null;
+  assertBackgroundOwner(job);
+  saveCampaigns();renderAll();msg('');closeModal();if(!job.minimized)showView('campaigns');editingId=null;
+  finishBackgroundUpload(job,true,launchWarning?'Campaña guardada; revisión pendiente: '+launchWarning:result.message);
   if(isAdsAdmin)void autoApproveQueuedCampaigns(true);
   // No borrar creativos remotos al editar: pueden estar referenciados por copias.
    // La copia local se conserva; no se elimina automáticamente.
 toast(launchWarning?'Campaña guardada; revisión pendiente: '+launchWarning:result.message);
  }catch(e){
   console.warn('No se completó el guardado:',e?.code||e?.message);
-  msg('No se pudieron confirmar los cambios. '+(e?.message||'Comprueba la conexión e inténtalo de nuevo.')+' Se conservaron en el formulario.','error');
+  if(uploadOwnerMatches(job)){const message='No se pudieron confirmar los cambios. '+(e?.message||'Comprueba la conexión e inténtalo de nuevo.')+' Se conservaron en el formulario.';msg(message,'error');finishBackgroundUpload(job,false,message)}
  }finally{mediaSaveBusy=false;setMediaEditorLock(false);$('nextBtn').disabled=false;$('draftBtn').disabled=false}
 }
 async function saveDraft(){
@@ -5199,12 +5306,14 @@ async function saveDraft(){
   budgetDistribution:currentBudgetMode(),abTest:$('abTest').checked,deliveryStrategy:$('deliveryStrategy').value,frequencyCap:Number($('frequencyCap').value),...currentImpressionFields(),start:$('startDate').value,end:$('endDate').value,
   ads,adCount:ads.length,adName:first.name||'',destination:first.destination||'',sound:!!first.sound,
   mediaMeta:first.mediaMeta||null,createdAt:existing?.createdAt||now(),updatedAt:now()};
+ const job=beginBackgroundUpload(id,'draft');
  const btn=$('draftBtn'),next=$('nextBtn');btn.disabled=true;next.disabled=true;mediaSaveBusy=true;setMediaEditorLock(true);msg('Guardando borrador...');
  try{
   // Mantener copia local hasta que el documento remoto confirme el guardado.
    let localMediaOk=true;
    try{await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.')}catch(e){localMediaOk=false;console.warn('Copia local no disponible:',e?.message)}
    for(let i=0;i<adDrafts.length;i++){
+    assertBackgroundOwner(job);
     const a=adDrafts[i];
     if(!a._blob||!creativeFitsPlacement(a.mediaMeta,a.placement))continue;
     try{await uploadCreative(id,a,a.placement);Object.assign(ads[i],{src:a.src,storagePath:a.storagePath,mediaMeta:a.mediaMeta,pendingMediaLocal:false})}
@@ -5212,8 +5321,10 @@ async function saveDraft(){
    }
    if(!localMediaOk&&adDrafts.some(a=>a._blob))throw new Error('No se confirmó la carga ni la copia local de todos los archivos. No cierres el formulario.');
    
+assertBackgroundOwner(job);
 let remoteSaved=false;
   try{remoteSaved=await syncCampaignDoc(c)}catch(error){console.warn('Borrador remoto pendiente:',error)}
+  assertBackgroundOwner(job);
   c.localPendingSync=!remoteSaved;
   const idx=campaigns.findIndex(x=>x.id===id);
   if(idx>=0)campaigns[idx]=c;else campaigns.unshift(c);
@@ -5222,11 +5333,13 @@ let remoteSaved=false;
   if(!remoteSaved&&!localOk)throw new Error('No hay conexión y el navegador no permitió guardar una copia local.');
   // Una campaña en borrador no debe seguir figurando como anuncio público activo.
   if(remoteSaved)await syncPublicCampaign(c);
-  renderAll();closeModal();showView('campaigns');editingId=null;
+  assertBackgroundOwner(job);
+  renderAll();closeModal();if(!job.minimized)showView('campaigns');editingId=null;
   const pending=ads.some(a=>a.pendingMediaLocal);
    // La copia local se conserva incluso después de confirmar la sincronización.
-   toast(remoteSaved&&!pending?'Borrador y archivos guardados en tu cuenta.':pending?'Borrador guardado; hay archivos pendientes en este dispositivo.':'Borrador guardado en este dispositivo; pendiente de sincronizar.');
- }catch(e){console.error(e);msg('No se pudo guardar el borrador: '+(e?.message||'Inténtalo de nuevo.'),'error')}
+   const outcome=remoteSaved&&!pending?'Borrador y archivos guardados en tu cuenta.':pending?'Borrador guardado; hay archivos pendientes en este dispositivo.':'Borrador guardado en este dispositivo; pendiente de sincronizar.';
+   finishBackgroundUpload(job,true,outcome);toast(outcome);
+ }catch(e){console.error(e);if(uploadOwnerMatches(job)){const message='No se pudo guardar el borrador: '+(e?.message||'Inténtalo de nuevo.');msg(message,'error');finishBackgroundUpload(job,false,message)}}
  finally{mediaSaveBusy=false;setMediaEditorLock(false);btn.disabled=false;next.disabled=false}
 }
 async function duplicateCampaign(id){
@@ -5284,6 +5397,7 @@ async function prepareCreativeForActivation(c){
 }
 async function toggleCampaign(id){
  const c=campaigns.find(x=>x.id===id);if(!c||campaignBusy.has(id))return;
+ if(backgroundCampaignLocked(id)){toast('Esta campaña se está cargando.');return}
  campaignBusy.add(id);
  const previous={...c};
  try{
@@ -5312,6 +5426,7 @@ async function toggleCampaign(id){
 }
 async function removeCampaign(c,uid){
  const id=c.id;
+ if(backgroundCampaignLocked(id))throw new Error('Esta campaña se está cargando.');
  if(currentUser?.id!==uid||campaignBusy.has(id))throw new Error('La campaña ya se está actualizando o la sesión cambió.');
  campaignBusy.add(id);
  try{

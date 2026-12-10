@@ -131,7 +131,7 @@ test("Lanzar ADS activa sin un segundo clic y conserva las validaciones",()=>{
  assert.match(source,/await adminReviewCampaign\(c.ownerUid,c.id,true,null,true\)/);
  assert.match(source,/if\(isAdsAdmin&&autoApprovalEligible\(c\)\)/);
  assert.match(source,/if\(!campaignReady\(c\)\)throw/);
- assert.match(source,/msg\('No se pudieron confirmar los cambios/);
+ assert.match(source,/const message='No se pudieron confirmar los cambios/);
  assert.match(html,/mediaMeta:a.mediaMeta,pendingMediaLocal:false/);
  assert.doesNotMatch(html,/Uno de los archivos todavía no está disponible/);
 });
@@ -183,4 +183,31 @@ test("todos los objetivos aceptan cualquier destino HTTPS sin limitar dominio ni
    assert.notEqual(ctx.validateGoalDestination(goal,url),"",goal+" "+url);
   }
  }
+});
+
+test("carga paralela confirma ambos destinos y espera incluso si uno falla",async()=>{
+ const ctx={Promise};runInNewContext(functionSource("function parallelMediaAllowed(","async function uploadCreative("),ctx);
+ assert.equal(ctx.parallelMediaAllowed({size:1000},{saveData:true}),false);
+ assert.equal(ctx.parallelMediaAllowed({size:1000},undefined),true);
+ assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"3g",downlink:20}),false);
+ assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"4g",downlink:12}),true);
+ let finishArchive,finishDelivery,started=[];
+ const pair=ctx.completeMediaCopies(()=>{started.push("archive");return new Promise(r=>finishArchive=r)},()=>{started.push("delivery");return new Promise(r=>finishDelivery=r)},true);
+ await Promise.resolve();assert.deepEqual(started,["archive","delivery"]);
+ let done=false;pair.then(()=>done=true);finishDelivery("delivery");await Promise.resolve();assert.equal(done,false);
+ finishArchive("archive");const result=await pair;assert.equal(result.archive,"archive");assert.equal(result.uploaded,"delivery");
+ let otherDone=false,release;const failure=ctx.completeMediaCopies(()=>Promise.reject(Error("drive")),()=>new Promise(r=>release=()=>{otherDone=true;r()}),true);
+ await Promise.resolve();release();await assert.rejects(failure,/drive/);assert.equal(otherDone,true);
+ started=[];await ctx.completeMediaCopies(async()=>{started.push("archive")},async()=>{started.push("delivery")},false);assert.deepEqual(started,["archive","delivery"]);
+});
+test("minimizar no cancela ni reinicia la carga y mantiene el propietario",()=>{
+ const nodes=new Map();const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:"20 %",addEventListener(){},removeAttribute(){}});return nodes.get(id)};
+ const ctx={$,currentUser:{id:"u1"},fbAuth:{currentUser:{uid:"u1"}},mediaSaveBusy:true};
+ runInNewContext(functionSource("let backgroundUpload=null;","function mediaEditorBusy()"),ctx);
+ const job=ctx.beginBackgroundUpload("cmp","launch");
+ assert.equal(ctx.minimizeBackgroundUpload(),true);assert.equal($("campaignModal").hidden,true);assert.equal($("tfBackgroundUpload").hidden,false);
+ ctx.backgroundUploadStatus("Cargando publicidad: 45 %");assert.equal($("tfBackgroundProgress").value,45);
+ assert.equal(ctx.openBackgroundUpload(),true);assert.equal($("campaignModal").hidden,false);
+ ctx.minimizeBackgroundUpload();ctx.finishBackgroundUpload(job,false,"Error");assert.equal($("tfBackgroundTitle").textContent,"Carga pendiente");
+ ctx.currentUser={id:"u2"};assert.equal(ctx.openBackgroundUpload(),false);assert.throws(()=>ctx.assertBackgroundOwner(job),/sesión cambió/);
 });

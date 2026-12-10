@@ -98,4 +98,10 @@ try{
   assert.ok(r.progress.top>=r.message.bottom&&r.next.top>=r.progress.bottom,'Progress and actions must not overlap');
  }
  console.log('Launch progress and buttons visible on mobile and desktop.');
+ await page.evaluate(()=>{document.getElementById('campaignModal').hidden=true;const panel=document.getElementById('tfBackgroundUpload');panel.hidden=false;document.getElementById('tfBackgroundStatus').textContent='Cargando publicidad: 42 %';const p=document.getElementById('tfBackgroundProgress');p.hidden=false;p.value=42;});
+ for(const viewport of [{width:320,height:568},{width:412,height:850},{width:1280,height:800}]){
+  await page.setViewportSize(viewport);const rect=await page.locator('#tfBackgroundUpload').boundingBox();
+  assert.ok(rect&&rect.x>=0&&rect.y>=0&&rect.x+rect.width<=viewport.width+1&&rect.y+rect.height<=viewport.height+1,'Background panel must fit viewport');
+  assert.equal(await page.locator('#tfBackgroundOpen').isVisible(),true);
+ }
 }finally{await browser.close()}
