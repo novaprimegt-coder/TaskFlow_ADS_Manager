@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,choose,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,choose,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -252,4 +252,15 @@ test("V12.20: rotar creativos reales sin cambiar códigos ni elegibilidad",()=>{
  const pool=[{campaign_id:"cmp_one",creative_ids:["ad_one"],placement:"entry"},{campaign_id:"cmp_two",creative_ids:["ad_two"],placement:"entry"}];
  assert.equal(pool.sort((x,y)=>compareRotation(campaignRotationRank(x,"entry",ranks),campaignRotationRank(y,"entry",ranks)))[0].campaign_id,"cmp_two");
  assert.equal(ranks.has("invalid"),false);
+});
+
+test("V12.21: exclusión estricta, sin repetición si se agotan los anuncios",()=>{
+ const {rotationRanks,rotationExclusions,orderedRotationCandidates}=implementation();
+ const pool=[{campaign_id:"cmp_one",creative_ids:["ad_one","ad_two"],placement:"entry"},{campaign_id:"cmp_two",creative_ids:["ad_three"],placement:"entry"}];
+ const recent=[{campaign_id:"cmp_one",creative_id:"ad_one",placement:"entry",slot:"entry",impression_at:"2026-12-10T10:00:00Z"}];
+ const ranks=rotationRanks(["cmp_one|ad_two"],recent,"entry");
+ const excluded=rotationExclusions(["cmp_one|ad_one"],recent,"entry","entry");
+ assert.equal(orderedRotationCandidates(pool,"entry",ranks,excluded).map(x=>x.id).join(","),"ad_three,ad_two");
+ assert.equal(orderedRotationCandidates([pool[0]],"entry",ranks,new Set(["cmp_one|ad_one","cmp_one|ad_two"])).length,0);
+ assert.equal(rotationExclusions(["bad"],[],"entry","entry").size,0);
 });

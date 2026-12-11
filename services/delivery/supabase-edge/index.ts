@@ -448,7 +448,7 @@ const rotationKey=(campaign,creative)=>VALID.test(String(campaign||""))&&VALID.t
 function rotationRanks(hints,recent,placement){
  const keys=[],seen=new Set();
  const add=key=>{if(key&&!seen.has(key)){seen.add(key);keys.push(key)}};
- if(Array.isArray(hints))for(const key of hints.slice(0,16)){
+ if(Array.isArray(hints))for(const key of hints.slice(0,64)){
   if(typeof key==="string"&&/^[A-Za-z0-9_-]{3,128}\|[A-Za-z0-9_-]{3,128}$/.test(key))add(key);
  }
  for(const row of (recent||[]).filter(r=>r.placement===placement).sort((x,y)=>Date.parse(y.impression_at)-Date.parse(x.impression_at)))add(rotationKey(row.campaign_id,row.creative_id));
@@ -465,6 +465,24 @@ function rotateCreatives(usable,preferred,seed,campaign,ranks){
  const preferredIds=new Set(variants.map(a=>a.id));
  const ordered=[...variants.slice(offset),...variants.slice(0,offset),...usable.filter(a=>!preferredIds.has(a.id))];
  return ordered.sort((a,b)=>compareRotation(rotationRank(ranks,campaign,a.id),rotationRank(ranks,campaign,b.id)));
+}
+// Exclusión estricta: el último creativo visible y los espacios ocupados no son candidatos.
+function rotationExclusions(hints,recent,placement,slot){
+ const blocked=new Set();
+ if(Array.isArray(hints))for(const key of hints.slice(0,12)){
+  if(typeof key==="string"&&/^[A-Za-z0-9_-]{3,128}\|[A-Za-z0-9_-]{3,128}$/.test(key))blocked.add(key);
+ }
+ const ordered=(recent||[]).filter(r=>r.placement===placement).sort((a,b)=>Date.parse(b.impression_at)-Date.parse(a.impression_at));
+ for(const row of [ordered[0],ordered.find(r=>r.slot===slot)]){
+  if(row){const key=rotationKey(row.campaign_id,row.creative_id);if(key)blocked.add(key);}
+ }
+ return blocked;
+}
+function orderedRotationCandidates(pool,placement,ranks,blocked){
+ return pool.flatMap(campaign=>(Array.isArray(campaign.creative_ids)?campaign.creative_ids:[])
+  .filter(id=>(campaign.creative_placements?.[id]??campaign.placement)===placement&&rotationKey(campaign.campaign_id,id)&&!blocked.has(rotationKey(campaign.campaign_id,id)))
+  .map(id=>({campaign,id,rank:rotationRank(ranks,campaign.campaign_id,id)})))
+  .sort((a,b)=>compareRotation(a.rank,b.rank));
 }
 async function choose(req,db){
  const x=await body(req);
@@ -506,7 +524,7 @@ async function choose(req,db){
  if(!pool.length)return {campaignId:null};
  const ids=pool.map(c=>c.campaign_id);
  const {data:recent,error:recerr}=await db.from("taskflow_ads_delivery_selections")
-  .select("campaign_id,creative_id,placement,impression_at").eq("session_hash",hash).eq("day",d).not("impression_at","is",null).in("campaign_id",ids).limit(500);
+  .select("campaign_id,creative_id,placement,slot,impression_at").eq("session_hash",hash).eq("day",d).not("impression_at","is",null).in("campaign_id",ids).limit(500);
  if(recerr)throw Error("SELECT_FAILED");
  const counts=Object.create(null);
  for(const c of recent||[])counts[c.campaign_id]=(counts[c.campaign_id]||0)+1;
@@ -521,26 +539,29 @@ async function choose(req,db){
  const quality=Object.fromEntries((signalsResponse.data||[]).map(x=>[x.campaign_id,
   {...x,trackingConfigured:connected.has(x.campaign_id)}]));
  const ranks=rotationRanks(x.recentCreativeKeys,recent,placement);
- const orderedCampaigns=sample(pool,counts,quality).sort((a,b)=>compareRotation(campaignRotationRank(a,placement,ranks),campaignRotationRank(b,placement,ranks)));
- for(const campaign of orderedCampaigns.slice(0,8)){
-  const pub=await firestore("adsPublicCampaigns/"+encodeURIComponent(campaign.campaign_id));
-  if(!eligibleOnPublic(pub,campaign.campaign_id,placement))continue;
-  if(!interestsForPersonalization(pub.interestTopics,selectedInterests,personal.age))continue;
-  // Verify the published targeting as well, not only the synchronized record.
-  if(!eligibleCandidate({...campaign,...{
-   country:pub.country||"",region:pub.region||"",city:pub.city||"",neighborhood:pub.neighborhood||"",
-   age_min:Number(pub.ageMin)||18,age_max:Number(pub.ageMax)||65,
-   start_date:pub.start||null,end_date:pub.end||null,
-   is_eligible:true
-  }},context,d))continue;
-  const owned=new Set(Array.isArray(campaign.creative_ids)?campaign.creative_ids:[]);
-  const usable=(Array.isArray(pub.ads)?pub.ads:[]).filter(a=>VALID.test(String(a?.id||""))&&owned.has(String(a.id))&&adPlacement(pub,a)===placement&&(campaign.creative_placements?.[a.id]??campaign.placement)===placement);
-  if(!usable.length)continue;
-  // La semilla conserva el desempate estable, pero no bloquea la rotación de creativos.
-  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(hash+"|"+campaign.campaign_id+"|creative"));
-  const seed=new DataView(digest).getUint32(0,false);
-  const choices=(campaign.ab_test||campaign.budget_distribution==="equal")?usable:usable.filter(a=>Number(a.width)>0&&Number(a.width)===Math.max(...usable.map(v=>Number(v.width)||0)));
-  const creative=rotateCreatives(usable,choices,seed,campaign.campaign_id,ranks)[0];
+ const blocked=rotationExclusions(x.excludedCreativeKeys,recent,placement,slot);
+ const ordered=orderedRotationCandidates(sample(pool,counts,quality),placement,ranks,blocked);
+ // Validar cada creativo real en orden global. Un creativo inexistente de una campaña
+ // nunca otorga prioridad a otro creativo que ya fue visto.
+ const verified=new Map();
+ for(const candidate of ordered){
+  const campaign=candidate.campaign;
+  if(!verified.has(campaign.campaign_id)){
+   if(verified.size>=8)break;
+   const pub=await firestore("adsPublicCampaigns/"+encodeURIComponent(campaign.campaign_id));
+   let usable=[];
+   if(eligibleOnPublic(pub,campaign.campaign_id,placement)&&interestsForPersonalization(pub.interestTopics,selectedInterests,personal.age)&&eligibleCandidate({...campaign,...{
+    country:pub.country||"",region:pub.region||"",city:pub.city||"",neighborhood:pub.neighborhood||"",
+    age_min:Number(pub.ageMin)||18,age_max:Number(pub.ageMax)||65,
+    start_date:pub.start||null,end_date:pub.end||null,is_eligible:true
+   }},context,d)){
+    const owned=new Set(Array.isArray(campaign.creative_ids)?campaign.creative_ids:[]);
+    usable=(Array.isArray(pub.ads)?pub.ads:[]).filter(a=>VALID.test(String(a?.id||""))&&owned.has(String(a.id))&&adPlacement(pub,a)===placement&&(campaign.creative_placements?.[a.id]??campaign.placement)===placement);
+   }
+   verified.set(campaign.campaign_id,usable);
+  }
+  const creative=verified.get(campaign.campaign_id).find(a=>String(a.id)===candidate.id);
+  if(!creative)continue;
   const audienceCountry=/^[A-Z]{2}$/.test(String(context.country||"").toUpperCase())?String(context.country).toUpperCase():"";
   const {data:token,error:failed}=await db.rpc("taskflow_ads_register_international_selection",
    {p_hash:hash,p_campaign_id:campaign.campaign_id,p_placement:placement,p_slot:slot,p_creative_id:String(creative.id),p_audience_country:audienceCountry});
