@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,choose};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,choose,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -238,4 +238,18 @@ test("Para todos es el modo inicial y no altera intereses históricos al editar"
  context.setCampaignInterests([]);assert.equal(context.audienceModeValid(),true);
  assert.equal(implementation().interestsForPersonalization([],[],null),true);
  assert.equal(implementation().interestsForPersonalization(["technology"],[],null),false);
+});
+
+
+test("V12.20: rotar creativos reales sin cambiar códigos ni elegibilidad",()=>{
+ const {rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation}=implementation();
+ const a={id:"ad_one",width:2160},b={id:"ad_two",width:1080},c={id:"ad_three",width:2160};
+ const ranks=rotationRanks(["cmp_one|ad_one","invalid"],[{campaign_id:"cmp_one",creative_id:"ad_two",placement:"entry",impression_at:"2026-12-10T10:00:00Z"}],"entry");
+ assert.equal(rotateCreatives([a,b,c],[a,c],0,"cmp_one",ranks)[0].id,"ad_three");
+ assert.equal(rotateCreatives([a,b],[a],0,"cmp_one",ranks)[0].id,"ad_two");
+ assert.equal(rotateCreatives([a],[a],0,"cmp_one",ranks)[0].id,"ad_one");
+ assert.equal(rotationRank(ranks,"cmp_other","ad_two"),Infinity);
+ const pool=[{campaign_id:"cmp_one",creative_ids:["ad_one"],placement:"entry"},{campaign_id:"cmp_two",creative_ids:["ad_two"],placement:"entry"}];
+ assert.equal(pool.sort((x,y)=>compareRotation(campaignRotationRank(x,"entry",ranks),campaignRotationRank(y,"entry",ranks)))[0].campaign_id,"cmp_two");
+ assert.equal(ranks.has("invalid"),false);
 });

@@ -443,6 +443,29 @@ async function consentedArea(db,uid,age){
  if(!/^[A-Z]{2}$/.test(c))return none;
  return {country:c,region:String(area.region||""),city:String(area.city||""),neighborhood:""};
 }
+// Rotación funcional: las pistas del dispositivo solo ordenan alternativas ya autorizadas.
+const rotationKey=(campaign,creative)=>VALID.test(String(campaign||""))&&VALID.test(String(creative||""))?String(campaign)+"|"+String(creative):"";
+function rotationRanks(hints,recent,placement){
+ const keys=[],seen=new Set();
+ const add=key=>{if(key&&!seen.has(key)){seen.add(key);keys.push(key)}};
+ if(Array.isArray(hints))for(const key of hints.slice(0,16)){
+  if(typeof key==="string"&&/^[A-Za-z0-9_-]{3,128}\|[A-Za-z0-9_-]{3,128}$/.test(key))add(key);
+ }
+ for(const row of (recent||[]).filter(r=>r.placement===placement).sort((x,y)=>Date.parse(y.impression_at)-Date.parse(x.impression_at)))add(rotationKey(row.campaign_id,row.creative_id));
+ return new Map(keys.map((key,index)=>[key,index]));
+}
+const rotationRank=(ranks,campaign,creative)=>ranks.get(rotationKey(campaign,creative))??Infinity;
+const compareRotation=(a,b)=>a===b?0:a>b?-1:1;
+function campaignRotationRank(c,placement,ranks){
+ return Math.max(-1,...(Array.isArray(c.creative_ids)?c.creative_ids:[]).filter(id=>(c.creative_placements?.[id]??c.placement)===placement).map(id=>rotationRank(ranks,c.campaign_id,id)));
+}
+function rotateCreatives(usable,preferred,seed,campaign,ranks){
+ const variants=preferred.length?preferred:usable;
+ const offset=seed%variants.length;
+ const preferredIds=new Set(variants.map(a=>a.id));
+ const ordered=[...variants.slice(offset),...variants.slice(0,offset),...usable.filter(a=>!preferredIds.has(a.id))];
+ return ordered.sort((a,b)=>compareRotation(rotationRank(ranks,campaign,a.id),rotationRank(ranks,campaign,b.id)));
+}
 async function choose(req,db){
  const x=await body(req);
  const placement=String(x.placement||""),slot=String(x.slot||"");
@@ -483,7 +506,7 @@ async function choose(req,db){
  if(!pool.length)return {campaignId:null};
  const ids=pool.map(c=>c.campaign_id);
  const {data:recent,error:recerr}=await db.from("taskflow_ads_delivery_selections")
-  .select("campaign_id").eq("session_hash",hash).eq("day",d).not("impression_at","is",null).in("campaign_id",ids).limit(500);
+  .select("campaign_id,creative_id,placement,impression_at").eq("session_hash",hash).eq("day",d).not("impression_at","is",null).in("campaign_id",ids).limit(500);
  if(recerr)throw Error("SELECT_FAILED");
  const counts=Object.create(null);
  for(const c of recent||[])counts[c.campaign_id]=(counts[c.campaign_id]||0)+1;
@@ -497,7 +520,9 @@ async function choose(req,db){
  const connected=new Set((keysResponse.data||[]).map(x=>x.campaign_id));
  const quality=Object.fromEntries((signalsResponse.data||[]).map(x=>[x.campaign_id,
   {...x,trackingConfigured:connected.has(x.campaign_id)}]));
- for(const campaign of sample(pool,counts,quality).slice(0,8)){
+ const ranks=rotationRanks(x.recentCreativeKeys,recent,placement);
+ const orderedCampaigns=sample(pool,counts,quality).sort((a,b)=>compareRotation(campaignRotationRank(a,placement,ranks),campaignRotationRank(b,placement,ranks)));
+ for(const campaign of orderedCampaigns.slice(0,8)){
   const pub=await firestore("adsPublicCampaigns/"+encodeURIComponent(campaign.campaign_id));
   if(!eligibleOnPublic(pub,campaign.campaign_id,placement))continue;
   if(!interestsForPersonalization(pub.interestTopics,selectedInterests,personal.age))continue;
@@ -511,12 +536,11 @@ async function choose(req,db){
   const owned=new Set(Array.isArray(campaign.creative_ids)?campaign.creative_ids:[]);
   const usable=(Array.isArray(pub.ads)?pub.ads:[]).filter(a=>VALID.test(String(a?.id||""))&&owned.has(String(a.id))&&adPlacement(pub,a)===placement&&(campaign.creative_placements?.[a.id]??campaign.placement)===placement);
   if(!usable.length)continue;
-  // Stable A/B assignment per session and campaign; never expose weighting.
+  // La semilla conserva el desempate estable, pero no bloquea la rotación de creativos.
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(hash+"|"+campaign.campaign_id+"|creative"));
   const seed=new DataView(digest).getUint32(0,false);
   const choices=(campaign.ab_test||campaign.budget_distribution==="equal")?usable:usable.filter(a=>Number(a.width)>0&&Number(a.width)===Math.max(...usable.map(v=>Number(v.width)||0)));
-  const variants=choices.length?choices:usable;
-  const creative=variants[seed%variants.length];
+  const creative=rotateCreatives(usable,choices,seed,campaign.campaign_id,ranks)[0];
   const audienceCountry=/^[A-Z]{2}$/.test(String(context.country||"").toUpperCase())?String(context.country).toUpperCase():"";
   const {data:token,error:failed}=await db.rpc("taskflow_ads_register_international_selection",
    {p_hash:hash,p_campaign_id:campaign.campaign_id,p_placement:placement,p_slot:slot,p_creative_id:String(creative.id),p_audience_country:audienceCountry});
