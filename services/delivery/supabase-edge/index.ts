@@ -484,6 +484,13 @@ function orderedRotationCandidates(pool,placement,ranks,blocked){
   .map(id=>({campaign,id,rank:rotationRank(ranks,campaign.campaign_id,id)})))
   .sort((a,b)=>compareRotation(a.rank,b.rank));
 }
+// Prefer unblocked creatives; after verifying all available alternatives, allow a
+// previously seen creative only through the same eligibility and accounting checks.
+function rotationCandidatesWithFallback(pool,placement,ranks,blocked){
+ const preferred=orderedRotationCandidates(pool,placement,ranks,blocked);
+ const fallback=orderedRotationCandidates(pool,placement,ranks,new Set()).filter(x=>blocked.has(rotationKey(x.campaign.campaign_id,x.id)));
+ return [...preferred,...fallback];
+}
 async function choose(req,db){
  const x=await body(req);
  const placement=String(x.placement||""),slot=String(x.slot||"");
@@ -540,14 +547,14 @@ async function choose(req,db){
   {...x,trackingConfigured:connected.has(x.campaign_id)}]));
  const ranks=rotationRanks(x.recentCreativeKeys,recent,placement);
  const blocked=rotationExclusions(x.excludedCreativeKeys,recent,placement,slot);
- const ordered=orderedRotationCandidates(sample(pool,counts,quality),placement,ranks,blocked);
+ const ordered=rotationCandidatesWithFallback(sample(pool,counts,quality),placement,ranks,blocked);
  // Validar cada creativo real en orden global. Un creativo inexistente de una campaña
  // nunca otorga prioridad a otro creativo que ya fue visto.
  const verified=new Map();
  for(const candidate of ordered){
   const campaign=candidate.campaign;
   if(!verified.has(campaign.campaign_id)){
-   if(verified.size>=8)break;
+   if(verified.size>=8)continue;
    const pub=await firestore("adsPublicCampaigns/"+encodeURIComponent(campaign.campaign_id));
    let usable=[];
    if(eligibleOnPublic(pub,campaign.campaign_id,placement)&&interestsForPersonalization(pub.interestTopics,selectedInterests,personal.age)&&eligibleCandidate({...campaign,...{
@@ -573,7 +580,7 @@ async function choose(req,db){
    if(codeError)throw Error("SELECT_FAILED");
    if(!/^[0-9]{6}$/.test(String(registered?.ad_code||"")))continue;
    return {campaignId:campaign.campaign_id,adId:String(creative.id),
-    adCode:String(registered.ad_code),selectionToken:token};
+    adCode:String(registered.ad_code),selectionToken:token,rotationFallback:blocked.has(rotationKey(campaign.campaign_id,String(creative.id)))};
   }
  }
  return {campaignId:null};

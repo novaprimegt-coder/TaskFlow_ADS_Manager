@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,choose,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,choose,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates,rotationCandidatesWithFallback};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -263,4 +263,18 @@ test("V12.21: exclusión estricta, sin repetición si se agotan los anuncios",()
  assert.equal(orderedRotationCandidates(pool,"entry",ranks,excluded).map(x=>x.id).join(","),"ad_three,ad_two");
  assert.equal(orderedRotationCandidates([pool[0]],"entry",ranks,new Set(["cmp_one|ad_one","cmp_one|ad_two"])).length,0);
  assert.equal(rotationExclusions(["bad"],[],"entry","entry").size,0);
+});
+
+
+test("V12.22: preservar inventario elegible sin impedir rotación cuando hay alternativas",()=>{
+ const {rotationCandidatesWithFallback}=implementation();
+ const c={campaign_id:"cmp_one",creative_ids:["ad_one"],placement:"entry"};
+ const other={campaign_id:"cmp_two",creative_ids:["ad_two"],placement:"entry"};
+ const blocked=new Set(["cmp_one|ad_one"]);
+ assert.equal(rotationCandidatesWithFallback([c,other],"entry",new Map(),blocked).map(x=>x.id).join(","),"ad_two,ad_one");
+ assert.equal(rotationCandidatesWithFallback([c],"entry",new Map(),blocked).map(x=>x.id).join(","),"ad_one");
+ assert.equal(rotationCandidatesWithFallback([],"entry",new Map(),blocked).length,0);
+ assert.equal(rotationCandidatesWithFallback([c],"banner",new Map(),blocked).length,0);
+ assert.match(server,/rotationFallback:blocked\.has/);
+ assert.match(server,/pool=pool\.filter\(c=>\(counts\[c\.campaign_id\]/);
 });
