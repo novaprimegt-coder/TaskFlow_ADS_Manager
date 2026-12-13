@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,choose,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -209,7 +209,7 @@ test("motor real: campaña general elegible selecciona el anuncio; cuatro intere
  const {choose}=implementation({jwtVerify:async()=>({payload:{sub:"viewer_test"}}),fetch:async()=>new Response(JSON.stringify({fields:Object.fromEntries(Object.entries({campaignId:id,status:"active",approvalStatus:"approved",placement:"entry",country:"ALL",ageMin:18,ageMax:65,start:"2026-01-01",interestTopics:target,ads:[{id:ad,placement:"entry",width:2160}]}).map(([k,v])=>[k,encode(v)]))}),{status:200})});
  const db={from(table){
   const result=table==="taskflow_ads_user_profiles"?{data:{declared_age:22,profiling_consent:false},error:null}:table==="taskflow_ads_delivery_campaigns"?{data:[row],error:null}:table==="taskflow_ads_creative_codes"?{data:{ad_code:"123456"},error:null}:{data:[],error:null};
-  return {select(){return this},eq(){return this},or(){return this},in(){return this},not(){return this},limit(){return this},maybeSingle:async()=>result,then(resolve){resolve(result)}}
+  return {select(){return this},eq(){return this},or(){return this},order(){return this},in(){return this},not(){return this},limit(){return this},maybeSingle:async()=>result,then(resolve){resolve(result)}}
  },async rpc(name){if(name==="taskflow_ads_register_international_selection"){registered++;return {data:token,error:null}}return {data:[],error:null}}};
  const request=()=>new Request("https://example.test/choose",{method:"POST",headers:{Authorization:"Bearer qa"},body:JSON.stringify({placement:"entry",slot:"entry",sessionId:token})});
  assert.equal((await choose(request(),db)).campaignId,null);assert.equal(registered,0);
@@ -263,4 +263,101 @@ test("V12.21: exclusión estricta, sin repetición si se agotan los anuncios",()
  assert.equal(orderedRotationCandidates(pool,"entry",ranks,excluded).map(x=>x.id).join(","),"ad_three,ad_two");
  assert.equal(orderedRotationCandidates([pool[0]],"entry",ranks,new Set(["cmp_one|ad_one","cmp_one|ad_two"])).length,0);
  assert.equal(rotationExclusions(["bad"],[],"entry","entry").size,0);
+});
+
+test("Se priorizan alternativas y se recupera el único anuncio después de un minuto",()=>{
+ const {rotationRanks,rotationExclusions,orderedRotationCandidates}=implementation();
+ const recent=[{placement:"entry",slot:"entry",campaign_id:"cmp_one",creative_id:"ad_one",impression_at:new Date(Date.now()-62000).toISOString()}];
+ const pool=[{campaign_id:"cmp_one",creative_ids:["ad_one","ad_two"],placement:"entry"}];
+ const ranks=rotationRanks([],recent,"entry");
+ const excluded=rotationExclusions([],recent,"entry","entry");
+ assert.equal(excluded.size,0);
+ assert.equal(orderedRotationCandidates(pool,"entry",ranks,excluded).map(x=>x.id).join(","),"ad_two,ad_one");
+ recent[0].impression_at=new Date().toISOString();
+ assert.equal(rotationExclusions([],recent,"entry","entry").has("cmp_one|ad_one"),true);
+});
+
+test("Validación privada de copias Full HD sin revelar rutas ni identificadores privados",async()=>{
+ const {playbackProfiles}=implementation();
+ const ad={id:"ad_test",type:"video",src:"https://example.test/clip.mp4",duration:30};
+ const row={original_src:ad.src,width:1080,height:1920,duration:30.1,byte_size:5000000};
+ const db={from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:row})})};
+ let profiles=await playbackProfiles(db,"cmp_test",ad);
+ assert.deepEqual(Object.keys(profiles).sort(),["hq","light","sourceHash"]);
+ assert.equal(profiles.hq,5000000);assert.equal(profiles.light,5000000);
+ for(const change of [{original_src:"otro"},{height:1280},{width:720},{duration:40},{byte_size:0}]){
+  const saved={...row};Object.assign(row,change);
+  profiles=await playbackProfiles(db,"cmp_test",ad);
+  assert.equal(profiles.hq,0);assert.equal(profiles.light,0);Object.assign(row,saved);
+ }
+});
+
+test("La revisión administrativa continúa por anunciante y campaña sin omitir documentos",async()=>{
+ const base="projects/taskflow-b0ece/databases/(default)/documents/users/";
+ const docs=Array.from({length:25},(_,i)=>({document:{name:base+"owner"+String(i).padStart(2,"0")+"/adsCampaigns/cmp_test",fields:{status:{stringValue:"draft"}}}}));
+ const {reconcileAdminDelivery}=implementation({jwtVerify:async()=>({payload:{sub:"reviewer",taskflowAdsAdmin:true}}),
+  fetch:async(_,options)=>{
+   const {structuredQuery:q}=JSON.parse(options.body);
+   if(q.startAt){assert.equal(q.startAt.before,false);assert.equal(q.startAt.values[0].referenceValue,docs[23].document.name);return Response.json(docs.slice(24))}
+   return Response.json(docs);
+  }});
+ const run=after=>reconcileAdminDelivery(new Request("https://example.test/sync/admin",{method:"POST",headers:{Authorization:"Bearer test"},body:JSON.stringify({after})}),{});
+ const first=await run("");
+ assert.equal(first.examined,24);assert.ok(first.next);
+ const second=await run(first.next);
+ assert.equal(second.examined,1);assert.equal(second.next,"");
+ await assert.rejects(run("bad cursor"),/BAD_INPUT/);
+});
+
+test("Una campaña tras las primeras 180 compite, sin saltar límites, edad ni aprobación",async()=>{
+ const target="cmp_201",creative="ad_201",token="a5b682d1-16bc-4949-98ff-2bc3ad1bb171";
+ const records=Array.from({length:201},(_,index)=>({campaign_id:"cmp_"+String(index+1).padStart(3,"0"),creative_ids:[creative],
+  placement:"entry",is_eligible:true,age_min:18,age_max:index<200?25:65,country:"ALL",budget_type:"daily",budget_cents:100,frequency_cap:1,billing_state:"legacy"}));
+ let approval="approved",history=[],registered=0;
+ const {choose}=implementation({jwtVerify:async()=>({payload:{sub:"viewer_test"}}),fetch:async url=>{
+  assert.ok(url.endsWith("/"+target));
+  return Response.json({fields:{campaignId:{stringValue:target},status:{stringValue:"active"},approvalStatus:{stringValue:approval},
+   placement:{stringValue:"entry"},ads:{arrayValue:{values:[{mapValue:{fields:{id:{stringValue:creative}}}}]}}}});
+ }});
+ const db={from(name){
+  let after="",limit=1000;
+  const result=()=>name==="taskflow_ads_user_profiles"?{declared_age:30,profiling_consent:false}:name==="taskflow_ads_delivery_campaigns"?records.filter(x=>x.campaign_id>after).slice(0,limit):
+   name==="taskflow_ads_creative_codes"?{ad_code:"123456"}:name==="taskflow_ads_delivery_selections"?history:[];
+  return {select(){return this},eq(){return this},or(){return this},in(){return this},not(){return this},order(){return this},gt(k,v){after=v;return this},limit(n){limit=n;return this},
+   maybeSingle:async()=>({data:result()}),then(resolve){resolve({data:result()})}};
+ },async rpc(name){if(name==="taskflow_ads_register_international_selection"){registered++;return {data:token}}return {data:[]}}};
+ const run=()=>choose(new Request("https://example.test/choose",{method:"POST",headers:{Authorization:"Bearer qa"},body:JSON.stringify({placement:"entry",slot:"entry",sessionId:token})}),db);
+ assert.equal((await run()).campaignId,target);
+ history=[{campaign_id:target,creative_id:creative,impression_at:new Date(Date.now()-120000).toISOString(),placement:"entry",slot:"entry"}];
+ assert.equal((await run()).campaignId,null);
+ history=[];approval="pending";
+ assert.equal((await run()).campaignId,null);assert.equal(registered,1);
+});
+
+test("Registro de dos anunciantes sin cruzar sus permisos ni afirmar entrega sin autorización",async()=>{
+ const encode=v=>typeof v==="string"?{stringValue:v}:typeof v==="number"?{integerValue:String(v)}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,v])=>[k,encode(v)]))}};
+ let actor="owner_one",authorized=true;
+ const saved=[];
+ const {sync}=implementation({jwtVerify:async()=>({payload:{sub:actor}}),fetch:async url=>{
+  const id=url.split("/").pop(),owned=url.includes("/users/");
+  if(owned)assert.ok(url.includes("/users/"+actor+"/"));
+  const common={campaignId:id,status:"active",approvalStatus:"approved",placement:"entry",country:"ALL",ads:[{id:"ad_entry",placement:"entry"},{id:"ad_touch",placement:"interaction"}]};
+  return Response.json(encode(owned?{...common,ownerUid:actor,budget:4,budgetType:"daily"}:common).mapValue);
+ }});
+ const db={from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:null}),upsert:async item=>{saved.push(item);return {}}}),
+  async rpc(name,args){
+   if(name==="taskflow_ads_enroll_advertiser")return {data:"2026-12-10"};
+   if(name==="taskflow_ads_assign_creative_codes")return {data:[]};
+   assert.equal(name,"taskflow_ads_bill_campaign");assert.equal(args.p_owner_uid,actor);
+   assert.equal(args.p_owner_enabled,true);
+   return {data:[{eligible:authorized,billing_state:authorized?"trial":"rate_unconfigured"}]};
+  }};
+ const run=(campaignId,ownerUid)=>sync(new Request("https://example.test/sync",{method:"POST",headers:{Authorization:"Bearer test"},body:JSON.stringify({campaignId,ownerUid})}),db);
+ assert.equal((await run("cmp_one")).eligible,true);
+ actor="owner_two";authorized=false;
+ await assert.rejects(run("cmp_one","owner_one"),/NO_ACCESS/);
+ const r=await run("cmp_two");
+ assert.equal(r.ok,true);assert.equal(r.eligible,false);
+ assert.deepEqual(saved.map(v=>v.owner_uid),["owner_one","owner_two"]);
+ for(const r of saved)assert.equal(r.delivery_placements.join(","),"entry,interaction");
 });

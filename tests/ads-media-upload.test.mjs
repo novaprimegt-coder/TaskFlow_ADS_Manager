@@ -5,7 +5,7 @@ import { runInNewContext, Script } from "node:vm";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const rules = readFileSync(new URL("../storage.ads.rules.example", import.meta.url), "utf8");
 test("todos los espacios tienen un proveedor alternativo", () => {
- assert.match(html,/const providers=isVertical&&ad\._blob\.size>5\*1024\*1024&&ad\._blob\.size<=90\*1024\*1024\?\['firebase','blob'\]:\['blob','firebase'\];/);
+ assert.match(html,/const providers=\[.firebase.,.blob.\];/);
  assert.match(html,/const attemptBlob=async\(\)=>/); assert.match(html,/const attemptFirebase=async\(\)=>/);
  assert.match(html,/for\(let i=0;i<providers\.length;i\+\+\)/);
 });
@@ -212,4 +212,18 @@ test("minimizar no cancela ni reinicia la carga y mantiene el propietario",()=>{
  assert.equal(ctx.openBackgroundUpload(),true);assert.equal($("campaignModal").hidden,false);
  ctx.minimizeBackgroundUpload();ctx.finishBackgroundUpload(job,false,"Error");assert.equal($("tfBackgroundTitle").textContent,"Carga pendiente");
  ctx.currentUser={id:"u2"};assert.equal(ctx.openBackgroundUpload(),false);assert.throws(()=>ctx.assertBackgroundOwner(job),/sesión cambió/);
+});
+
+test("Un original inaccesible solo admite una copia Full HD comprobada del mismo anuncio",async()=>{
+ let valid=true;
+ const ad={placement:"entry",type:"video",id:"ad_test",src:"https://example.test/original.mp4",width:2160,height:3840,duration:20};
+ const ctx={placementSpecs:{entry:{}},AbortController,setTimeout,clearTimeout,
+  creativeSizeAllowed:(w,h)=>w===1080&&h===1920,
+  fetch:async url=>Response.json({url:url.replace("/manifest/","/media/"),source:valid?ad.src:"otro",width:1080,height:1920,duration:20,bytes:4000000}),
+  probeCreativeMedia:async src=>{if(src===ad.src)throw Error("403");return {width:1080,height:1920,duration:20}}};
+ runInNewContext(functionSource("async function verifyAdPlayback(","const mediaUnavailable"),ctx);
+ assert.equal(await ctx.verifyAdPlayback("cmp_test",ad),true);
+ valid=false;
+ await assert.rejects(ctx.verifyAdPlayback("cmp_test",ad),/verificar el archivo/);
+ await assert.rejects(ctx.verifyAdPlayback("cmp_test",{...ad,type:"image"}),/verificar el archivo/);
 });

@@ -161,9 +161,10 @@ async function sync(req,db){
  if(deliveryPlacements.length>1||deliveryPlacements.some(p=>p!==placement))fingerprintData.push(Object.entries(creativeMap).sort(([a],[b])=>a.localeCompare(b)));
  const configDigest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(fingerprintData)));
  const configHash=[...new Uint8Array(configDigest)].map(x=>x.toString(16).padStart(2,"0")).join("");
- const {data:old,error:oldError}=await ref.select("impression_goal,goal_config_hash,goal_suspended")
+ const {data:old,error:oldError}=await ref.select("owner_uid,impression_goal,goal_config_hash,goal_suspended")
   .eq("campaign_id",id).maybeSingle();
  if(oldError)throw Error("SYNC_FAILED");
+ if(old&&old.owner_uid!==ownerUid)throw Error("NO_ACCESS");
  const suspended=!!(old?.goal_suspended||(Number(old?.impression_goal)>0&&old?.goal_config_hash!==configHash));
  const radiusSupported=Number(owner.radius||0)===0;
   const active=owner.status==="active"&&owner.approvalStatus==="approved"&&!!creativeMap&&deliveryPlacements.includes(placement)&&eligibleOnPublic(publicly,id,placement)&&scheduled&&!suspended&&radiusSupported&&topicsMatch;
@@ -203,7 +204,9 @@ async function syncOwnerCampaigns(req,db){
  const base=FIREBASE+"users/"+encodeURIComponent(user.uid)+"/adsCampaigns";
  const list=[],seen=new Set();
  let pageToken="",complete=false;
- for(let page=0;page<3;page++){
+ const visited=new Set();
+ while(!visited.has(pageToken)){
+  visited.add(pageToken);
   const url=new URL(base);url.searchParams.set("pageSize","75");
   if(pageToken)url.searchParams.set("pageToken",pageToken);
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),11000);
@@ -253,20 +256,34 @@ async function syncOwnerCampaigns(req,db){
 async function reconcileAdminDelivery(req,db){
  const user=await identity(req);
  if(!user.admin)throw Error("NO_ACCESS");
+ const input=await body(req);
+ const after=String(input?.after||"");
+ if(after&&!/^users\/[A-Za-z0-9_-]{3,128}\/adsCampaigns\/[A-Za-z0-9_-]{3,128}$/.test(after))throw Error("BAD_INPUT");
+ // Avanzar por nombre de documento aunque se aprueben campañas entre páginas.
+ const pageSize=24;
+ const structuredQuery={
+  from:[{collectionId:"adsCampaigns",allDescendants:true}],
+  select:{fields:[{fieldPath:"status"},{fieldPath:"approvalStatus"}]},
+  orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],
+  ...(after?{startAt:{values:[{referenceValue:FIREBASE.slice(FIREBASE.indexOf("projects/"))+after}],before:false}}:{}),
+  limit:pageSize+1
+ };
  const url=FIREBASE.slice(0,-1)+":runQuery";
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),17000);
  let records;
  try{
   const r=await fetch(url,{method:"POST",cache:"no-store",signal:controller.signal,
    headers:{"Authorization":"Bearer "+user.token,"Content-Type":"application/json"},
-   body:JSON.stringify({structuredQuery:{from:[{collectionId:"adsCampaigns",allDescendants:true}],limit:250}})});
+   body:JSON.stringify({structuredQuery})});
   if(!r.ok)throw Error("CAMPAIGNS_UNAVAILABLE_"+r.status);
   records=await r.json();
  }finally{clearTimeout(timer)}
  if(!Array.isArray(records))throw Error("CAMPAIGNS_UNAVAILABLE");
- let examined=0,approved=0,synced=0,pending=0,failed=0;
+ const docs=records.filter(x=>x.document);
+ const next=docs.length>pageSize?String(docs[pageSize-1].document.name).split("/documents/").pop():"";
+ let examined=0,approved=0,synced=0,pending=0,failed=0,eligible=0;
  const owners=[];
- for(const entry of records){
+ for(const entry of docs.slice(0,pageSize)){
   const path=String(entry?.document?.name||"");
   const match=path.match(/\/documents\/users\/([A-Za-z0-9_-]{3,128})\/adsCampaigns\/([A-Za-z0-9_-]{3,128})$/);
   if(!match)continue;
@@ -280,13 +297,13 @@ async function reconcileAdminDelivery(req,db){
    try{
     const internal=new Request(req.url,{method:"POST",headers:{"Authorization":"Bearer "+user.token,"Content-Type":"application/json"},body:JSON.stringify(item)});
     const result=await sync(internal,db);
-    return result.ok===true&&result.eligible===true;
+    return result.ok?result:null;
    }catch(error){console.warn("ADS admin sync failed",error?.message||"SYNC_FAILED");return false}
   }));
   synced+=outcomes.filter(Boolean).length;failed+=outcomes.filter(v=>!v).length;
+  eligible+=outcomes.filter(v=>v?.eligible===true).length;
  }
- return {ok:failed===0,examined,approved,synchronized:synced,pending,failed,
-  truncated:records.filter(x=>x.document).length>=250};
+ return {ok:failed===0,examined,approved,synchronized:synced,eligible,pending,failed,next,truncated:!!next};
 }
 
 function comparableArea(value,kind){
@@ -466,13 +483,14 @@ function rotateCreatives(usable,preferred,seed,campaign,ranks){
  const ordered=[...variants.slice(offset),...variants.slice(0,offset),...usable.filter(a=>!preferredIds.has(a.id))];
  return ordered.sort((a,b)=>compareRotation(rotationRank(ranks,campaign,a.id),rotationRank(ranks,campaign,b.id)));
 }
-// Exclusión estricta: el último creativo visible y los espacios ocupados no son candidatos.
+// El historial ordena alternativas. Solo la vista inmediata y los espacios
+// ocupados se excluyen. La frecuencia diaria se controla por separado.
 function rotationExclusions(hints,recent,placement,slot){
  const blocked=new Set();
  if(Array.isArray(hints))for(const key of hints.slice(0,12)){
   if(typeof key==="string"&&/^[A-Za-z0-9_-]{3,128}\|[A-Za-z0-9_-]{3,128}$/.test(key))blocked.add(key);
  }
- const ordered=(recent||[]).filter(r=>r.placement===placement).sort((a,b)=>Date.parse(b.impression_at)-Date.parse(a.impression_at));
+ const ordered=(recent||[]).filter(r=>r.placement===placement&&Date.parse(r.impression_at)>Date.now()-60000).sort((a,b)=>Date.parse(b.impression_at)-Date.parse(a.impression_at));
  for(const row of [ordered[0],ordered.find(r=>r.slot===slot)]){
   if(row){const key=rotationKey(row.campaign_id,row.creative_id);if(key)blocked.add(key);}
  }
@@ -483,6 +501,27 @@ function orderedRotationCandidates(pool,placement,ranks,blocked){
   .filter(id=>(campaign.creative_placements?.[id]??campaign.placement)===placement&&rotationKey(campaign.campaign_id,id)&&!blocked.has(rotationKey(campaign.campaign_id,id)))
   .map(id=>({campaign,id,rank:rotationRank(ranks,campaign.campaign_id,id)})))
   .sort((a,b)=>compareRotation(a.rank,b.rank));
+}
+// Enviar solo los tamaños de las copias Full HD vinculadas al archivo público.
+// El servicio de video vuelve a validar la autorización al solicitar los bytes.
+async function playbackProfiles(db,campaignId,ad){
+ if(ad.type!=="video"||!ad.src||!Number.isFinite(Number(ad.duration)))return undefined;
+ const lookup=async(table,maxBytes)=>{
+  const {data:r,error}=await db.from(table).select("original_src,width,height,duration,byte_size")
+   .eq("campaign_id",campaignId).eq("creative_id",ad.id).maybeSingle();
+  if(error)throw Error("PROFILE_READ_FAILED");
+  if(!r||r.original_src!==ad.src||r.width!==1080||r.height!==1920||
+    !Number.isFinite(Number(r.duration))||Math.abs(Number(r.duration)-Number(ad.duration))>.25||
+    !Number.isSafeInteger(r.byte_size)||r.byte_size<=0||r.byte_size>maxBytes)return 0;
+  return r.byte_size;
+ };
+ try{
+  const [hq,light]=await Promise.all([
+   lookup("taskflow_ads_video_renditions_hq_v1216",12*1024*1024),
+   lookup("taskflow_ads_video_renditions_v1",8*1024*1024)
+  ]);
+  return {hq,light,sourceHash:await digestHex(ad.src)};
+ }catch(_){return undefined}
 }
 async function choose(req,db){
  const x=await body(req);
@@ -506,10 +545,22 @@ async function choose(req,db){
  const geoCountry=/^[A-Z]{2}$/.test(String(context.country||"").toUpperCase())?String(context.country).toUpperCase():"";
  const geoFilter=["ALL","all",""];
  if(geoCountry){geoFilter.push(geoCountry,geoCountry.toLowerCase());if(geoCountry==="GT")geoFilter.push("Guatemala","guatemala")}
- const {data:rows,error}=await db.from("taskflow_ads_delivery_campaigns")
+ // Paginación estable para que todos los anunciantes participen en la rotación.
+ const rows=[];
+ let cursor="";
+ for(;;){
+  let query=db.from("taskflow_ads_delivery_campaigns")
   .select("campaign_id,placement,delivery_placements,creative_placements,country,region,city,neighborhood,age_min,age_max,start_date,end_date,budget_cents,budget_type,delivery_strategy,frequency_cap,budget_distribution,ab_test,creative_ids,is_eligible,objective,impression_goal,goal_delivered,goal_suspended,billing_state,billing_trial_expires_at,billing_last_checked_at")
-  .eq("is_eligible",true).or("placement.eq."+placement+",delivery_placements.cs.{"+placement+"}").in("country",geoFilter).limit(180);
- if(error)throw Error("SELECT_FAILED");
+  .eq("is_eligible",true).or("placement.eq."+placement+",delivery_placements.cs.{"+placement+"}").in("country",geoFilter).order("campaign_id").limit(100);
+  if(cursor)query=query.gt("campaign_id",cursor);
+  const {data:page,error}=await query;
+  if(error||!Array.isArray(page))throw Error("SELECT_FAILED");
+  rows.push(...page);
+  if(page.length<100)break;
+  const next=page.at(-1).campaign_id;
+  if(!next||cursor===next)throw Error("SELECT_FAILED");
+  cursor=next;
+ }
  // La zona procede únicamente de la declaración consentida del usuario.
  let pool=(rows||[]).filter(c=>{
   if(c.billing_state==="trial"&&(!c.billing_trial_expires_at||Date.parse(c.billing_trial_expires_at)<=Date.now()))return false;
@@ -522,35 +573,38 @@ async function choose(req,db){
   return !c.goal_suspended&&(!c.impression_goal||Number(c.goal_delivered)<Number(c.impression_goal))&&eligibleCandidate(c,context,d)&&dailyEquivalent(c)!==null;
  });
  if(!pool.length)return {campaignId:null};
- const ids=pool.map(c=>c.campaign_id);
- const {data:recent,error:recerr}=await db.from("taskflow_ads_delivery_selections")
-  .select("campaign_id,creative_id,placement,slot,impression_at").eq("session_hash",hash).eq("day",d).not("impression_at","is",null).in("campaign_id",ids).limit(500);
- if(recerr)throw Error("SELECT_FAILED");
- const counts=Object.create(null);
- for(const c of recent||[])counts[c.campaign_id]=(counts[c.campaign_id]||0)+1;
+ const recent=[],counts=Object.create(null),quality=Object.create(null);
+ // Las listas IN se envían en la URL. Mantenerlas acotadas incluso con IDs largos.
+ for(let i=0;i<pool.length;i+=40){
+  const ids=pool.slice(i,i+40).map(c=>c.campaign_id);
+  const [history,signals,keys]=await Promise.all([
+   db.from("taskflow_ads_delivery_selections")
+    .select("campaign_id,creative_id,placement,slot,impression_at").eq("session_hash",hash).eq("day",d).not("impression_at","is",null).in("campaign_id",ids).limit(500),
+   db.rpc("taskflow_ads_recent_quality",{p_ids:ids,p_since:new Date(Date.now()-14*86400000).toISOString()}),
+   db.from("taskflow_ads_conversion_keys").select("campaign_id").in("campaign_id",ids)
+  ]);
+  if(history.error||signals.error||keys.error)throw Error("SELECT_FAILED");
+  recent.push(...(history.data||[]));
+  const connected=new Set((keys.data||[]).map(x=>x.campaign_id));
+  for(const x of signals.data||[])quality[x.campaign_id]={...x,trackingConfigured:connected.has(x.campaign_id)};
+ }
+ for(const c of recent)counts[c.campaign_id]=(counts[c.campaign_id]||0)+1;
  pool=pool.filter(c=>(counts[c.campaign_id]||0)<([1,2,3].includes(Number(c.frequency_cap))?Number(c.frequency_cap):3));
  if(!pool.length)return {campaignId:null};
- const [signalsResponse,keysResponse]=await Promise.all([
-  db.rpc("taskflow_ads_recent_quality",{p_ids:ids,p_since:new Date(Date.now()-14*86400000).toISOString()}),
-  db.from("taskflow_ads_conversion_keys").select("campaign_id").in("campaign_id",ids)
- ]);
- if(signalsResponse.error||keysResponse.error)throw Error("SELECT_FAILED");
- const connected=new Set((keysResponse.data||[]).map(x=>x.campaign_id));
- const quality=Object.fromEntries((signalsResponse.data||[]).map(x=>[x.campaign_id,
-  {...x,trackingConfigured:connected.has(x.campaign_id)}]));
  const ranks=rotationRanks(x.recentCreativeKeys,recent,placement);
  const blocked=rotationExclusions(x.excludedCreativeKeys,recent,placement,slot);
  const ordered=orderedRotationCandidates(sample(pool,counts,quality),placement,ranks,blocked);
  // Validar cada creativo real en orden global. Un creativo inexistente de una campaña
  // nunca otorga prioridad a otro creativo que ya fue visto.
  const verified=new Map();
+ const deadline=Date.now()+5200;
  for(const candidate of ordered){
   const campaign=candidate.campaign;
   if(!verified.has(campaign.campaign_id)){
-   if(verified.size>=8)break;
+   if(Date.now()>=deadline)break;
    const pub=await firestore("adsPublicCampaigns/"+encodeURIComponent(campaign.campaign_id));
    let usable=[];
-   if(eligibleOnPublic(pub,campaign.campaign_id,placement)&&interestsForPersonalization(pub.interestTopics,selectedInterests,personal.age)&&eligibleCandidate({...campaign,...{
+   if(eligibleOnPublic(pub,campaign.campaign_id,placement)&&Number(pub.radius||0)===0&&!pub.neighborhood&&interestsForPersonalization(pub.interestTopics,selectedInterests,personal.age)&&eligibleCandidate({...campaign,...{
     country:pub.country||"",region:pub.region||"",city:pub.city||"",neighborhood:pub.neighborhood||"",
     age_min:Number(pub.ageMin)||18,age_max:Number(pub.ageMax)||65,
     start_date:pub.start||null,end_date:pub.end||null,is_eligible:true
@@ -567,13 +621,15 @@ async function choose(req,db){
    {p_hash:hash,p_campaign_id:campaign.campaign_id,p_placement:placement,p_slot:slot,p_creative_id:String(creative.id),p_audience_country:audienceCountry});
   if(failed)throw Error("SELECT_FAILED");
   if(typeof token==="string"&&/^[a-f0-9-]{36}$/i.test(token)){
-   const {data:registered,error:codeError}=await db.from("taskflow_ads_creative_codes")
-    .select("ad_code").eq("campaign_id",campaign.campaign_id)
-    .eq("creative_id",String(creative.id)).maybeSingle();
+   const [{data:registered,error:codeError},profiles]=await Promise.all([
+    db.from("taskflow_ads_creative_codes").select("ad_code").eq("campaign_id",campaign.campaign_id)
+     .eq("creative_id",String(creative.id)).maybeSingle(),
+    x.fullHD===true?playbackProfiles(db,campaign.campaign_id,creative):undefined
+   ]);
    if(codeError)throw Error("SELECT_FAILED");
    if(!/^[0-9]{6}$/.test(String(registered?.ad_code||"")))continue;
    return {campaignId:campaign.campaign_id,adId:String(creative.id),
-    adCode:String(registered.ad_code),selectionToken:token};
+    adCode:String(registered.ad_code),selectionToken:token,profiles};
   }
  }
  return {campaignId:null};
