@@ -125,10 +125,19 @@ async function preview(req,db,auth){
 async function recover(req,db,uid){
  const a=JSON.parse(new TextDecoder().decode(await bounded(req,4096)));
  check(mediaId(a.campaignId)&&mediaId(a.adId)&&types.has(a.mime)&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=MAX&&['entry','interaction','banner'].includes(a.placement),'BAD_INPUT');
- const {data,error}=await db.from(TABLE).select('id,owner_uid,campaign_id,creative_id,state,byte_size,bytes_confirmed,mime,drive_file_id')
-  .eq('owner_uid',uid).eq('campaign_id',a.campaignId).eq('creative_id',a.adId).eq('placement',a.placement)
-  .eq('state','stored').eq('mime',a.mime).eq('byte_size',a.size).order('created_at',{ascending:false}).limit(3);
+ // A fresh form has new IDs after a WebView was closed. Look up previous
+ // candidates only in this authenticated account and this placement. The
+ // client must additionally match the entire SHA-256 before reusing a copy.
+ const candidates=()=>db.from(TABLE).select('id,owner_uid,campaign_id,creative_id,state,byte_size,bytes_confirmed,mime,drive_file_id')
+  .eq('owner_uid',uid).eq('placement',a.placement).eq('state','stored').eq('mime',a.mime).eq('byte_size',a.size);
+ const recent=q=>q.order('created_at',{ascending:false}).limit(3);
+ let {data,error}=await recent(candidates().eq('campaign_id',a.campaignId).eq('creative_id',a.adId));
  check(!error,'STORE_NOT_READY');
+ if(!data?.length&&a.matchPrevious===true){
+  const previous=await recent(candidates());
+  check(!previous.error,'STORE_NOT_READY');
+  data=previous.data;
+ }
  const matches=[];
  for(const r of data||[]){
   if(!ready(r))continue;

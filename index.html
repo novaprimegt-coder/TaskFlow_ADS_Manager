@@ -3,6 +3,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"/>
+<meta name="tf-ads-media-build" content="1224"/>
 <meta content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" name="viewport"/>
 <meta content="#08111f" name="theme-color"/>
 <title>TaskFlow ADS Manager</title>
@@ -524,7 +525,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:var(--meta-text)}
 #uploadZone #creativeFile:focus-visible{outline:none!important}
 </style>
 <script src="https://taskflow-ads-media.vercel.app/blob-client.js?v=ads-500mb-multipart-20261106" defer></script>
-<script src="./ads-drive-archive-v1212.js?v=2" defer></script>
+<script src="./ads-drive-archive-v1212.js?v=1224" defer></script>
 <style id="tfAdsNoOverflowMetric">
 #overviewView .metric{min-width:0;overflow:hidden;padding:14px 15px;border:1px solid #dfe5ed;border-radius:12px;box-shadow:0 3px 10px rgba(25,45,75,.035)}
 #overviewView .metric:before{width:3px;background:#1478eb}
@@ -3236,13 +3237,13 @@ function backgroundUploadStatus(value,type=''){
  if(!uploadOwnerMatches(job)||!job.minimized)return;
  const panel=$('tfBackgroundUpload'),bar=$('tfBackgroundProgress');
  panel.hidden=false;
- $('tfBackgroundTitle').textContent=job.state==='done'?(job.pending?'Guardado con pendientes':'Carga finalizada'):job.state==='error'?'Carga pendiente':'Cargando publicidad en segundo plano';
+ $('tfBackgroundTitle').textContent=job.state==='done'?(job.pending?'Guardado con pendientes':'Carga finalizada'):job.state==='error'?(job.localDraft?'Borrador guardado en este dispositivo':'Carga pendiente'):'Cargando publicidad en segundo plano';
  $('tfBackgroundStatus').textContent=value||'Preparando archivos…';
  const percent=String(value||'').match(/(\d{1,3})\s*%/);
  bar.hidden=job.state!=='running'||type==='error';
  if(percent)bar.value=Math.max(0,Math.min(100,Number(percent[1])));else bar.removeAttribute('value');
  $('tfBackgroundOpen').hidden=job.state==='done';
- $('tfBackgroundOpen').textContent=job.state==='error'?'Revisar carga':'Ver progreso';
+ $('tfBackgroundOpen').textContent=job.state==='error'?(job.localDraft?'Abrir borrador':'Revisar carga'):'Ver progreso';
  $('tfBackgroundDismiss').hidden=job.state!=='done';
 }
 function minimizeBackgroundUpload(){
@@ -3278,6 +3279,7 @@ $('tfBackgroundOpen').addEventListener('click',openBackgroundUpload);
 $('tfBackgroundDismiss').addEventListener('click',()=>{if(backgroundUpload?.state==='done'){backgroundUpload=null;$('tfBackgroundUpload').hidden=true}});
 
 function mediaEditorBusy(){return mediaSelectionBusy||mediaSaveBusy}
+window.TaskFlowAdsMediaBusy=()=>mediaEditorBusy()||mediaUnsaved||!!backgroundUpload||profilePhotoBusy;
 function setMediaEditorLock(locked){for(const el of qa('#campaignForm input, #campaignForm select, #campaignForm textarea, #campaignForm button, .steps button, #backBtn')){if(el.id==='tfBackgroundMinimize')continue;if(locked){if(!el.disabled){el.disabled=true;el.dataset.tfMediaLocked='1'}}else if(el.dataset.tfMediaLocked==='1'){delete el.dataset.tfMediaLocked;el.disabled=false}}}
 function mediaEditorCampaignId(){return editingId||mediaDraftId||(mediaDraftId=makeId())}
 function draftMediaKey(campaignId,adId){return (currentUser?.id||'guest')+'/'+campaignId+'/'+adId}
@@ -3653,7 +3655,7 @@ function loadCampaigns(){
   const index=new Map(remote.map(c=>[c.id,c]));
   for(const c of campaigns){
    const saved=index.get(c.id);
-   if(c.localPendingSync&&(!saved||String(c.updatedAt)>String(saved.updatedAt)))index.set(c.id,c);
+   if(keepLocalDraft(c,saved))index.set(c.id,c);
   }
   campaigns=[...index.values()].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
   for(const id of selectedCampaignIds)if(!index.has(id))selectedCampaignIds.delete(id);
@@ -3688,6 +3690,7 @@ async function syncCampaignDoc(c){
  if(!currentUser||!fbDb)throw new Error('No hay sesión activa para guardar los cambios.');
  const uid=currentUser.id,ref=campaignsRef(uid).doc(c.id);
  const payload=JSON.parse(JSON.stringify(c));
+ delete payload.uploadRecoveryOnly;delete payload.localPendingSync;
  const requestId='save_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
  payload.ownerUid=currentUser.id;payload.businessName=currentUser.company||'';
  payload.updatedAtServer=firebase.firestore.FieldValue.serverTimestamp();payload.lastSaveRequestId=requestId;
@@ -5136,10 +5139,23 @@ async function uploadCreative(campaignId,ad,placement){
  };
  const attemptOriginal=async()=>{
   const {archiveId}=await archiveOriginal();
+  if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw Error('La sesión cambió.');
   const media=window.TaskFlowAdsDriveMedia;
   const src=media.url(campaignId,ad.id,archiveId);
-  const preview=await media.preview(src,user,{size:originalFile.size,mime:originalFile.type});
-  const info=await probeCreativeMedia(preview,ad.mediaMeta.kind==='video',40000);
+  let info;
+  for(let attempt=0;attempt<2;attempt++){
+   if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw Error('La sesión cambió.');
+   try{
+    const preview=await media.preview(src,user,{size:originalFile.size,mime:originalFile.type});
+    info=await probeCreativeMedia(preview,ad.mediaMeta.kind==='video',40000);
+    break;
+   }catch(error){
+    if(attempt||[400,401,403,404,415,429].includes(error?.status)||error?.message==='ARCHIVE_MISMATCH')throw error;
+    const message='Original recibido. Volviendo a comprobar la reproducción…';
+    setMediaStatus(message);msg(message);
+    await new Promise(resolve=>setTimeout(resolve,750));
+   }
+  }
   if(info.width!==ad.mediaMeta.width||info.height!==ad.mediaMeta.height||
      (ad.mediaMeta.kind==='video'&&(!Number.isFinite(info.duration)||Math.abs(info.duration-ad.mediaMeta.duration)>.25)))
    throw Error('La reproducción no coincide con las medidas o duración del original.');
@@ -5184,7 +5200,7 @@ async function uploadCreative(campaignId,ad,placement){
   const timeout=errors.some(e=>/timeout|abort|tardó|agotó/i.test(e.code+' '+e.message));
   const reason=permission?' Los servicios rechazaron los permisos de almacenamiento.':timeout?' Los servicios agotaron el tiempo de carga.':'';
   setMediaStatus('Error al cargar: '+creativeName+'.'+reason+' El archivo permanece seleccionado.','error');
-  throw new Error('No se confirmó la reproducción del anuncio.'+reason+' Guarda el borrador y vuelve a intentarlo sin seleccionar de nuevo el archivo.');
+  throw new Error('El original está guardado. No se confirmó la reproducción del anuncio.'+reason+' Reintenta sin volver a seleccionar el archivo.');
  }
  if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw Error('La sesión cambió.');
  confirmedDeliveryCopies.set(originalFile,{scope:copyScope,value:uploaded});
@@ -5309,6 +5325,40 @@ function review(){
  $('review').innerHTML='<b>'+escapeHtml(clean($('campaignName').value)||'Campaña sin nombre')+'</b><br>Objetivo: '+escapeHtml(objectiveLabel(objective))+'<br>Acción al pulsar: '+escapeHtml(goalDetails(objective).cta)+'<br>Formato de la campaña: '+escapeHtml([...new Set(adDrafts.map(a=>a.placement))].map(placementLabel).join(' · '))+'<br>Audiencia: '+escapeHtml($('tfAdsAudienceAll').checked?'Para todos (sin intereses)':'Por intereses')+' · '+escapeHtml(locationLabel({city:$('city').value,region:$('region').value,country:$('country').value}))+' · '+escapeHtml($('ageMin').value)+'–'+escapeHtml($('ageMax').value)+' años<br>Presupuesto: '+escapeHtml(money($('budgetAmount').value))+' '+($('budgetType').value==='daily'?'diario':'total')+'<br>Distribución: '+(mode==='system'?'Rotación automática de anuncios':'Partes iguales')+'<br>Estrategia: '+escapeHtml(({balanced:'Equilibrada',reach:'Maximizar oportunidades',steady:'Reducir repeticiones'})[$('deliveryStrategy').value]||'Equilibrada')+'<br>Frecuencia: '+escapeHtml($('frequencyCap').value)+' por sesión y día<br>Anuncios: '+count+' creados · '+ready+' con creativo validado<br>Impresiones estimadas: '+escapeHtml($('tfImpressionEstimate').textContent)+'<br>Meta del período: '+(Number($('requestedImpressions').value)>0?escapeHtml($('requestedImpressions').value)+' solicitadas (sin autorización)':'Sin cupo total solicitado')+'<br>Prueba A/B: '+($('abTest').checked?'Activada':'Desactivada')+'<br>Estado al lanzar: Activa automáticamente tras confirmar los archivos.<br>La entrega comienza cuando la validación y el saldo lo permiten.';
  renderAdDraftList();
 }
+function campaignDraftFromForm(id,name){
+ const existing=editingId?campaigns.find(c=>c.id===editingId):null;
+ const ads=adDrafts.map((a,i)=>({
+  id:a.id,placement:a.placement,name:clean(a.name)||('Anuncio '+(i+1)),destination:clean(a.destination),sound:!!a.sound,
+  mediaMeta:a.mediaMeta||null,src:a.src||'',storagePath:a.storagePath||'',
+  pendingMediaLocal:!!a._blob||!!a.pendingMediaLocal,
+  createdAt:a.createdAt||now(),updatedAt:now()
+ }));
+ const first=ads[0]||{};
+ return {id,ownerUid:currentUser.id,businessName:currentUser.company||'',name,campaignGroup:clean($('campaignGroup').value)||name,objective,
+  status:'draft',approvalStatus:existing?.approvalStatus==='rejected'?'rejected':'pending',
+  placement:first.placement||defaultPlacement(),interestTopics:readCampaignInterests(),country:$('country').value,region:clean($('region').value),city:clean($('city').value),neighborhood:clean($('neighborhood').value),
+  radius:Number($('radius').value)||0,ageMin:Number($('ageMin').value)||18,ageMax:Number($('ageMax').value)||65,
+  budgetType:$('budgetType').value,budget:Number($('budgetAmount').value)||0,
+  budgetDistribution:currentBudgetMode(),abTest:$('abTest').checked,deliveryStrategy:$('deliveryStrategy').value,frequencyCap:Number($('frequencyCap').value),...currentImpressionFields(),start:$('startDate').value,end:$('endDate').value,
+  ads,adCount:ads.length,adName:first.name||'',destination:first.destination||'',sound:!!first.sound,
+  mediaMeta:first.mediaMeta||null,createdAt:existing?.createdAt||now(),updatedAt:now()};
+}
+// Keep a recoverable local form alongside the IndexedDB media before the
+// network operation. A confirmed server record always wins over this copy.
+function keepLocalDraft(c,saved){
+ return c.localPendingSync&&(!saved||(!c.uploadRecoveryOnly&&String(c.updatedAt)>String(saved.updatedAt)));
+}
+function checkpointUpload(job,draft){
+ if(!uploadOwnerMatches(job)||job.id!==draft.id||draft.ownerUid!==job.uid||draft.status!=='draft')return false;
+ const original=campaigns.find(c=>c.id===job.id);
+ if((editingId||original)&&!original?.uploadRecoveryOnly)return false;
+ const checkpoint={...draft,ads:draft.ads.map(a=>({...a})),localPendingSync:true,uploadRecoveryOnly:true};
+ const next=[checkpoint,...campaigns.filter(c=>c.id!==job.id)];
+ if(!writeJSON(CAMPAIGN_CACHE_KEY+job.uid,next))return false;
+ campaigns=next;
+ job.localDraft=true;
+ return true;
+}
 async function saveCampaign(){
  if(mediaEditorBusy())return;
  if(step===4)commitCurrentAd();if(!validateStep())return;
@@ -5321,7 +5371,11 @@ async function saveCampaign(){
  minimizeBackgroundUpload();
  try{
   const cleanAds=[];
-   try{await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.')}catch(e){console.warn('Copia local no disponible:',e?.message)}
+   try{
+    await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.');
+    if(uploadOwnerMatches(job)&&adDrafts.some(a=>a._blob))
+     checkpointUpload(job,campaignDraftFromForm(id,clean($('campaignName').value)));
+   }catch(e){console.warn('Copia local no disponible:',e?.message)}
    for(let i=0;i<adDrafts.length;i++){
    assertBackgroundOwner(job);
    const a=adDrafts[i];
@@ -5336,6 +5390,7 @@ async function saveCampaign(){
   if(!campaignReady(c))throw Error('No se confirmó la disponibilidad de todos los creativos.');
   await syncCampaignDoc(c);
   assertBackgroundOwner(job);
+  job.localDraft=false;
   msg('Confirmando el estado de la campaña...');
   await syncPublicCampaign(c);
   assertBackgroundOwner(job);
@@ -5365,7 +5420,12 @@ async function saveCampaign(){
 toast(launchWarning?'Campaña guardada; revisión pendiente: '+launchWarning:result.message);
  }catch(e){
   console.warn('No se completó el guardado:',e?.code||e?.message);
-  if(uploadOwnerMatches(job)){const message='No se pudieron confirmar los cambios. '+(e?.message||'Comprueba la conexión e inténtalo de nuevo.')+' Se conservaron en el formulario.';msg(message,'error');finishBackgroundUpload(job,false,message)}
+  if(uploadOwnerMatches(job)){
+   const message='No se pudieron confirmar los cambios. '+(e?.message||'Comprueba la conexión e inténtalo de nuevo.');
+   const detail=job.localDraft?'El borrador está guardado en este dispositivo.':'Se conservaron los datos en el formulario.';
+   msg(message+' '+detail,'error');
+   finishBackgroundUpload(job,false,job.localDraft?(e?.message||detail):message+' '+detail);
+  }
  }finally{mediaSaveBusy=false;setMediaEditorLock(false);$('nextBtn').disabled=false;$('draftBtn').disabled=false}
 }
 async function saveDraft(){
@@ -5377,23 +5437,7 @@ async function saveDraft(){
  if(!name){msg('Escribe el nombre de la campaña para identificar el borrador.','error');setStep(1);return}
  const requested=refreshBudgetImpressions().requestedImpressions;
  if(!Number.isSafeInteger(requested)||requested<0||requested>10000000){msg('La solicitud debe ser un entero entre 0 y 10,000,000.','error');setStep(3);return}
- const existing=editingId?campaigns.find(c=>c.id===editingId):null;
- const id=mediaEditorCampaignId();
- const ads=adDrafts.map((a,i)=>({
-  id:a.id,placement:a.placement,name:clean(a.name)||('Anuncio '+(i+1)),destination:clean(a.destination),sound:!!a.sound,
-  mediaMeta:a.mediaMeta||null,src:a.src||'',storagePath:a.storagePath||'',
-  pendingMediaLocal:!!a._blob||!!a.pendingMediaLocal,
-  createdAt:a.createdAt||now(),updatedAt:now()
- }));
- const first=ads[0]||{};
- const c={id,ownerUid:currentUser.id,businessName:currentUser.company||'',name,campaignGroup:clean($('campaignGroup').value)||name,objective,
-  status:'draft',approvalStatus:existing?.approvalStatus==='rejected'?'rejected':'pending',
-  placement:first.placement||defaultPlacement(),interestTopics:readCampaignInterests(),country:$('country').value,region:clean($('region').value),city:clean($('city').value),neighborhood:clean($('neighborhood').value),
-  radius:Number($('radius').value)||0,ageMin:Number($('ageMin').value)||18,ageMax:Number($('ageMax').value)||65,
-  budgetType:$('budgetType').value,budget:Number($('budgetAmount').value)||0,
-  budgetDistribution:currentBudgetMode(),abTest:$('abTest').checked,deliveryStrategy:$('deliveryStrategy').value,frequencyCap:Number($('frequencyCap').value),...currentImpressionFields(),start:$('startDate').value,end:$('endDate').value,
-  ads,adCount:ads.length,adName:first.name||'',destination:first.destination||'',sound:!!first.sound,
-  mediaMeta:first.mediaMeta||null,createdAt:existing?.createdAt||now(),updatedAt:now()};
+ const id=mediaEditorCampaignId(),c=campaignDraftFromForm(id,name),ads=c.ads;
  const job=beginBackgroundUpload(id,'draft');
  const btn=$('draftBtn'),next=$('nextBtn');btn.disabled=true;next.disabled=true;mediaSaveBusy=true;setMediaEditorLock(true);msg('Guardando borrador...');
  minimizeBackgroundUpload();
@@ -5401,6 +5445,7 @@ async function saveDraft(){
   // Mantener copia local hasta que el documento remoto confirme el guardado.
    let localMediaOk=true;
    try{await withDeadline(storeDraftMedia(id,adDrafts),30000,'Copia local pendiente.')}catch(e){localMediaOk=false;console.warn('Copia local no disponible:',e?.message)}
+   if(localMediaOk&&adDrafts.some(a=>a._blob))checkpointUpload(job,c);
    for(let i=0;i<adDrafts.length;i++){
     assertBackgroundOwner(job);
     const a=adDrafts[i];
@@ -5693,7 +5738,7 @@ $('moduleContent').addEventListener('click',e=>{
   if(currentUser?.id!==uid)return;
   const remote=snap.docs.map(doc=>normalizeCampaign({...doc.data(),id:doc.id}));
   const map=new Map(remote.map(c=>[c.id,c]));
-  for(const c of campaigns){const saved=map.get(c.id);if(c.localPendingSync&&(!saved||String(c.updatedAt)>String(saved.updatedAt)))map.set(c.id,c)}
+  for(const c of campaigns){const saved=map.get(c.id);if(keepLocalDraft(c,saved))map.set(c.id,c)}
   campaigns=[...map.values()].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
   for(const id of selectedCampaignIds)if(!map.has(id))selectedCampaignIds.delete(id);
   saveCampaigns();renderAll();

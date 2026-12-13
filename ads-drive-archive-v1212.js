@@ -1,16 +1,52 @@
 // Private original upload, exact draft recovery and temporary advertiser preview.
 (function(){
  const ENDPOINT='https://vgjpzvkfzahziwzwwkbx.supabase.co/functions/v1/taskflow-ads-media-drive-v1212';
+ // A WebView may restore an older HTML document after a release. Only refresh
+ // a safely idle page, never an editor, an upload, a login form or an error.
+ (function watchRelease(){
+  if(typeof document==='undefined'||!document.currentScript?.src)return;
+  const built=1224;
+  const page=Number(document.querySelector('meta[name="tf-ads-media-build"]')?.content||0);
+  let touched=false,lastCheck=0,reloading=false;
+  document.addEventListener('input',()=>{touched=true},{capture:true,once:true});
+  function refresh(next){
+   if(!Number.isSafeInteger(next)||next<1||Math.min(page,built)>=next||touched||reloading)return;
+   if(document.visibilityState!=='visible'||document.querySelector('dialog[open],#campaignModal:not([hidden]),#tfBackgroundUpload:not([hidden])'))return;
+   if(window.TaskFlowAdsMediaBusy?.()||document.querySelector('input[type="password"]')?.value)return;
+   if(document.readyState==='complete'&&document.querySelector('#authView:not([hidden])'))return;
+   const target=new URL(location.href);
+   if(Number(target.searchParams.get('adsMediaBuild')||0)>=next)return;
+   target.searchParams.set('adsMediaBuild',String(next));
+   reloading=true;
+   location.replace(target.href);
+  }
+  async function check(){
+   if(touched||reloading||document.visibilityState!=='visible')return;
+   refresh(Math.max(page,built));
+   if(reloading||Date.now()-lastCheck<60000)return;
+   lastCheck=Date.now();
+   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),4000);
+   try{
+    const r=await fetch('./ads-upload-version.json?t='+lastCheck,{cache:'no-store',credentials:'omit',signal:ctrl.signal});
+    if(r.ok)refresh((await r.json()).build);
+   }catch(_){ /* Offline operation must never depend on a release check. */ }
+   finally{clearTimeout(timer)}
+  }
+  void check();
+  window.addEventListener('pageshow',check);
+  document.addEventListener('visibilitychange',check);
+ })();
  const CHUNK=4*1024*1024, active=new WeakMap();
  const delay=ms=>new Promise(r=>setTimeout(r,ms));
  async function request(action,opts,signal){
   const controller=new AbortController(),abort=()=>controller.abort();
   if(signal?.aborted)throw Error('ARCHIVE_CANCELLED');
   signal?.addEventListener('abort',abort,{once:true});
-  const timer=setTimeout(abort,110000);
+  const timer=setTimeout(abort,action==='recover'?16000:action==='preview'?20000:110000);
   try{
-   const token=await opts.user.getIdToken();
-   const res=await fetch(ENDPOINT+'/'+action,{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Authorization:'Bearer '+token,...opts.headers},body:opts.body});
+   const send=async token=>fetch(ENDPOINT+'/'+action,{method:'POST',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Authorization:'Bearer '+token,...opts.headers},body:opts.body});
+   let res=await send(await opts.user.getIdToken());
+   if(res.status===401&&!controller.signal.aborted)res=await send(await opts.user.getIdToken(true));
    const x=await res.json().catch(()=>({}));
    if(!res.ok||x.ok!==true){const e=Error(x.code||'ARCHIVE_UNAVAILABLE');e.status=res.status;throw e}
    return x;
@@ -37,7 +73,7 @@
  // large videos to hash them on mobile. They can still use resumable upload.
  async function recover(file,user,campaignId,adId,placement,signal){
   if(!crypto.subtle?.digest||file.size>160*1024*1024)return null;
-  const result=await request('recover',{user,headers:{'Content-Type':'application/json'},body:JSON.stringify({campaignId,adId,placement,mime:file.type,size:file.size})},signal);
+  const result=await request('recover',{user,headers:{'Content-Type':'application/json'},body:JSON.stringify({campaignId,adId,placement,mime:file.type,size:file.size,matchPrevious:true})},signal);
   if(!result.matches?.length||signal?.aborted)return null;
   const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
   const hex=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');

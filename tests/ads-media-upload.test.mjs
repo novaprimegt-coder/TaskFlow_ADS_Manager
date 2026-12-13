@@ -227,3 +227,56 @@ test("Un original inaccesible solo admite una copia Full HD comprobada del mismo
  await assert.rejects(ctx.verifyAdPlayback("cmp_test",ad),/verificar el archivo/);
  await assert.rejects(ctx.verifyAdPlayback("cmp_test",{...ad,type:"image"}),/verificar el archivo/);
 });
+
+test('la recuperación local no publica, no cambia presupuesto ni reemplaza una campaña del servidor',()=>{
+ const job={uid:'owner',id:'cmp_test'},draft={ownerUid:'owner',id:'cmp_test',status:'draft',budget:10000,ads:[{id:'ad_test',pendingMediaLocal:true}]};
+ const cache=new Map();
+ const ctx={campaigns:[],editingId:null,CAMPAIGN_CACHE_KEY:'cache_',writeJSON:(k,v)=>{cache.set(k,JSON.stringify(v));return true},uploadOwnerMatches:j=>j.uid==='owner'};
+ runInNewContext(functionSource('function keepLocalDraft(','async function saveCampaign(){'),ctx);
+ assert.equal(ctx.checkpointUpload(job,draft),true);
+ const saved=JSON.parse(cache.get('cache_owner'))[0];assert.equal(saved.budget,10000);assert.equal(saved.status,'draft');
+ assert.equal(job.localDraft,true);assert.equal(ctx.keepLocalDraft(saved,undefined),true);
+ assert.equal(ctx.keepLocalDraft(saved,{status:'active',updatedAt:'2000'}),false);
+ assert.equal(ctx.checkpointUpload({...job,uid:'other'},draft),false);
+ assert.equal(ctx.checkpointUpload(job,{...draft,status:'active'}),false);
+ assert.equal(ctx.checkpointUpload(job,draft),true);assert.equal(ctx.campaigns.length,1);
+ ctx.campaigns=[{id:job.id,status:'active'}];assert.equal(ctx.checkpointUpload(job,draft),false);
+ ctx.campaigns=[];ctx.writeJSON=()=>false;
+ assert.equal(ctx.checkpointUpload(job,draft),false);assert.equal(ctx.campaigns.length,0);
+});
+test('versión de carga obsoleta solo se actualiza con el formulario inactivo y una vez',async()=>{
+ const source=readFileSync(new URL('../ads-drive-archive-v1212.js',import.meta.url),'utf8');
+ const build=JSON.parse(readFileSync(new URL('../ads-upload-version.json',import.meta.url),'utf8')).build;
+ assert.ok(html.includes('name="tf-ads-media-build" content="'+build+'"'));
+ const check=async (blocked,query='',touched=false)=>{
+  const actions=[],events={};
+  const ctx={window:{addEventListener(){},TaskFlowAdsMediaBusy:()=>blocked},document:{currentScript:{src:'https://example.test/upload.js'},visibilityState:'visible',
+   addEventListener:(a,b)=>{events[a]=b},querySelector:q=>q.startsWith('meta')?{content:String(touched?build:build-1)}:null},
+   location:{href:'https://example.test/ads/'+query,replace:url=>actions.push(url)},URL,setTimeout,clearTimeout,AbortController,
+   fetch:async()=>{if(touched)events.input();return Response.json({build:build+1})}};
+  runInNewContext(source,ctx);await new Promise(r=>setImmediate(r));return actions;
+ };
+ assert.equal((await check(false)).length,1);
+ assert.equal((await check(true)).length,0);
+ assert.equal((await check(false,'?adsMediaBuild='+(build+1))).length,0);
+ assert.equal((await check(false,'',true)).length,0);
+});
+
+test('tras reabrir un borrador recuperado se vuelve a guardar una sola campaña sin activarla',async()=>{
+ const ad={id:'ad_sample',placement:'interaction',_blob:new Blob(['video']),pendingMediaLocal:true};
+ const draft={id:'cmp_sample',ownerUid:'owner',status:'draft',budget:10000,ads:[{...ad,_blob:undefined}]};
+ let saved,finished;
+ const job={id:draft.id,uid:draft.ownerUid,minimized:true};
+ const ctx={editingId:draft.id,adDrafts:[ad],mediaSaveBusy:false,campaigns:[{...draft,uploadRecoveryOnly:true}],
+  currentUser:{id:'owner'},CAMPAIGN_CACHE_KEY:'cache_',uploadOwnerMatches:()=>true,mediaEditorBusy:()=>false,
+  audienceModeValid:()=>true,commitCurrentAd(){},clean:v=>v,$:()=>({value:'Zapatos'}),refreshBudgetImpressions:()=>({requestedImpressions:100}),
+  mediaEditorCampaignId:()=>draft.id,campaignDraftFromForm:()=>draft,beginBackgroundUpload:()=>job,setMediaEditorLock(){},msg(){},
+  minimizeBackgroundUpload(){},withDeadline:p=>p,storeDraftMedia:async()=>true,assertBackgroundOwner(){},creativeFitsPlacement:()=>true,
+  uploadCreative:async(id,a)=>{a._blob=null;a.pendingMediaLocal=false;a.src='https://example.test/video.mp4';a.mediaMeta={driveArchiveId:'receipt'}},
+  syncCampaignDoc:async c=>{saved=c;return true},syncPublicCampaign:async c=>assert.equal(c.status,'draft'),writeJSON:()=>true,
+  renderAll(){},closeModal(){},toast(){},finishBackgroundUpload:(j,ok)=>finished=ok,console};
+ runInNewContext(functionSource('function checkpointUpload(','async function saveCampaign(){')+functionSource('async function saveDraft(){','async function duplicateCampaign('),ctx);
+ await ctx.saveDraft();
+ assert.equal(finished,true);assert.equal(ctx.campaigns.length,1);assert.equal(saved.id,draft.id);assert.equal(saved.budget,10000);
+ assert.equal(saved.status,'draft');assert.equal(saved.ads[0].pendingMediaLocal,false);assert.equal(saved.ads[0].mediaMeta.driveArchiveId,'receipt');
+});

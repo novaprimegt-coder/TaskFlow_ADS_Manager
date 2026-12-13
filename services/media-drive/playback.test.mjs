@@ -95,12 +95,12 @@ test('Public playback requires current approval, owner, matching URL, placement,
  }
  assert.equal(app.reads,1);
 });
-function browser(app){
+function browser(app,expectedSrc=src){
  const context={window:{},WeakMap,crypto:webcrypto,AbortController,Blob,setTimeout,clearTimeout,fetch:app.fetch,console:{warn(){}},
   currentUser:{id:user.uid},fbAuth:{currentUser:user},currentAdDraftId:null,navigator:{},MEDIA_MAX_BYTES:524288000,MEDIA_UPLOAD_LIMIT_MS:600000,
   placementSpecs:{interaction:{accept:'video/mp4,image/gif'}},creativeSizeAllowed:()=>true,validMediaCoordinates(){},setMediaStatus(){},msg(){},fbStorage:null,$:()=>({hidden:true}),
   probeCreativeMedia:async url=>{
-   assert.ok(url.startsWith(src+'?exp='));
+   assert.ok(url.startsWith(expectedSrc+'?exp='));
    const response=await app.fetch(url,{headers:{Range:'bytes=0-1'}});assert.equal(response.status,206);
    return {width:1080,height:1920,duration:25};
   }};
@@ -143,4 +143,33 @@ test('Unplayable original keeps the selected file and can retry without a second
  ctx.probeCreativeMedia=probe;
  assert.equal(await ctx.uploadCreative(campaignId,ad,'interaction'),src);
  assert.equal(app.calls.filter(x=>x==='recover').length,1);
+});
+test('Fresh form can recover an identical prior upload, scoped to advertiser, placement and checksum',async()=>{
+ const app=service(),ctx=browser(app,root+'/play/cmp_reset/ad_reset/'+archiveId),ad={...draft(),id:'ad_reset'};
+ const result=await ctx.uploadCreative('cmp_reset',ad,'interaction');
+ assert.equal(result,root+'/play/cmp_reset/ad_reset/'+archiveId);
+ assert.deepEqual(app.calls,['recover','preview',archiveId]);
+ assert.equal((await app.fetch(result)).status,404);
+ const params={...request,...media,adId:'ad_reset',campaignId:'cmp_reset',matchPrevious:true};
+ for(const [body,uid] of [[params,'other'],[{...params,placement:'entry'},'owner'],[{...params,mime:'video/webm'},'owner']]){
+  assert.deepEqual((await (await app.post('recover',body,uid)).json()).matches,[]);
+ }
+});
+test('A dropped first video probe uses a fresh preview without repeating a single upload part',async()=>{
+ const app=service(),ctx=browser(app),probe=ctx.probeCreativeMedia;
+ let failures=0;
+ ctx.probeCreativeMedia=async url=>{if(failures++===0)throw Error('connection interrupted');return probe(url)};
+ assert.equal(await ctx.uploadCreative(campaignId,draft(),'interaction'),src);
+ assert.deepEqual(app.calls,['recover','preview','preview',archiveId]);
+});
+test('An expired Firebase session refreshes once, with the same receipt',async()=>{
+ const app=service(),send=app.fetch,auth=[];
+ app.fetch=async (url,options)=>{
+  auth.push(options.headers.Authorization);
+  return auth.length===1?Response.json({ok:false,code:'NO_SESSION'},{status:401}):send(url,options);
+ };
+ const access={uid:'owner',getIdToken:async force=>force?'owner':'expired'};
+ const value=await browser(app).window.TaskFlowAdsDriveMedia.preview(src,access,media);
+ assert.ok(value.startsWith(src+'?exp='));
+ assert.deepEqual(auth,['Bearer expired','Bearer owner']);
 });
