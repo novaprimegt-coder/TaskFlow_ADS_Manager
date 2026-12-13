@@ -13,7 +13,7 @@ function fixture({badOwner=false,badSession=false}={}){
   if(url===session){const h=new Headers(o.headers).get('Content-Range');if(h.startsWith('bytes */')||h.startsWith('bytes 0-'))return new Response(null,{status:308,headers:{Range:'bytes=0-262143'}});return json({id})}
   if(url.includes('/'+folderId+'?'))return json({id:folderId,mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true}});
   if(url.endsWith('?alt=media'))return new Response(new Uint8Array([1,2,3]),{status:206,headers:{'Content-Range':'bytes 0-2/'+a.size,'Content-Length':'3'}});
-  return json({id,mimeType:a.mime,size:String(a.size),parents:[folderId],appProperties:{tfOwner:badOwner?'other':c.uid,tfCampaign:c.campaignId,tfCreative:c.adId}});
+  return json({id,mimeType:a.mime,sha256Checksum:'AB'.repeat(32),size:String(a.size),parents:[folderId],appProperties:{tfOwner:badOwner?'other':c.uid,tfCampaign:c.campaignId,tfCreative:c.adId}});
  };
  return {drive:createDriveStorage({clientId:'test',clientSecret:'test',refreshToken:'test',folderId,request}),requests,get refreshes(){return refreshes}};
 }
@@ -24,7 +24,8 @@ test('refresh, resumable upload, verification and byte-range delivery',async()=>
  assert.deepEqual(await d.chunk(session,new Uint8Array(262144),0,a.size),{complete:false,offset:262144});
  assert.deepEqual(await d.status(session,a.size),{complete:false,offset:262144});
  assert.deepEqual(await d.chunk(session,new Uint8Array(3),262144,a.size),{complete:true,id,offset:a.size});
- assert.equal((await d.verify(id,c,a)).size,a.size);
+ const verified=await d.verify(id,c,a);assert.equal(verified.size,a.size);assert.equal(verified.sha256,'ab'.repeat(32));
+ assert.ok(f.requests.some(r=>r.url.includes('sha256Checksum')));
  const r=await d.read(id,c,a,'bytes=0-2');assert.equal(r.status,206);assert.equal(r.headers.get('Content-Range'),'bytes 0-2/'+a.size);assert.equal(r.headers.get('Cache-Control'),'private, no-store');assert.equal(f.refreshes,1);
  assert.equal(f.requests.filter(x=>x.url===session).every(x=>!x.headers.has('Authorization')),true);
 });

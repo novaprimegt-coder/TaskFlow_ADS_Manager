@@ -701,9 +701,15 @@ async function changeBudget(button,id){
   api.toast('Presupuesto y período guardados correctamente.');
  }catch(e){api.toast('No se pudo guardar: '+(e.message||'Comprueba tu conexión.'));button.disabled=false;button.textContent='Guardar presupuesto'}
 }
-function previewCreative(id,adId){
+async function previewCreative(id,adId){
  const api=current,c=api?.campaigns.find(x=>x.id===id),a=c?.ads?.find(x=>x.id===adId);if(!a)return;
- const url=safe(a.src),dest=safe(a.destination);
+ let url=safe(a.src);
+ const dest=safe(a.destination);
+ if(url?.includes('/taskflow-ads-media-drive-v1212/play/')){
+  try{url=await window.TaskFlowAdsDriveMedia.preview(url,api.fbAuth.currentUser,a.mediaMeta)}
+  catch(_){api.toast('No se pudo abrir la vista previa. El archivo se conserva.');return}
+  if(api!==current||api.fbAuth.currentUser?.uid!==api.currentUser.id)return;
+ }
  if(!url){api.toast('El archivo no tiene una dirección HTTPS disponible.');return}
  const dialog=document.createElement('dialog');dialog.className='tf-tool-dialog';
  dialog.innerHTML='<div class="tf-tool-dialog-head"><b>'+esc(a.name||c.name)+'</b><button type="button" data-tf-action="preview-close" aria-label="Cerrar vista previa">✕</button></div><div class="tf-tool-dialog-body">'+(a.mediaMeta?.kind==='video'?'<video src="'+esc(url)+'" controls playsinline preload="metadata"></video>':'<img src="'+esc(url)+'" alt="'+esc(a.name||'Creativo')+'">')+'</div><div class="tf-tool-buttons">'+(dest?'<a target="_blank" rel="noopener noreferrer sponsored" href="'+esc(dest)+'">'+esc(cta[c.objective]||'Abrir destino')+'</a>':'<span>Sin URL de destino</span>')+'</div>';

@@ -524,7 +524,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:var(--meta-text)}
 #uploadZone #creativeFile:focus-visible{outline:none!important}
 </style>
 <script src="https://taskflow-ads-media.vercel.app/blob-client.js?v=ads-500mb-multipart-20261106" defer></script>
-<script src="./ads-drive-archive-v1212.js?v=1" defer></script>
+<script src="./ads-drive-archive-v1212.js?v=2" defer></script>
 <style id="tfAdsNoOverflowMetric">
 #overviewView .metric{min-width:0;overflow:hidden;padding:14px 15px;border:1px solid #dfe5ed;border-radius:12px;box-shadow:0 3px 10px rgba(25,45,75,.035)}
 #overviewView .metric:before{width:3px;background:#1478eb}
@@ -891,7 +891,7 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 <link rel="stylesheet" href="./ads-budget-spacing-v12-5.css?v=1">
 <script src="./ads-impression-quote-v12-5.js?v=1"></script>
 <script defer src="./ads-dialogs-v12-4.js?v=1"></script>
-<script defer src="./ads-manager-modules.js?v=20261118-catalogo-multi-placement-v12-5"></script>
+<script defer src="./ads-manager-modules.js?v=20261213-archive-preview"></script>
 <script defer src="./ads-overview-v8.js?v=3-fullscreen-charts-multi-placement-v12-6"></script>
 <style id="tfAdsCrystalizedHero2026">
 /* Fondo animado exclusivo del encabezado de inicio de sesión; no modifica el formulario. */
@@ -3927,7 +3927,9 @@ async function verifyAdPlayback(campaignId,ad){
  const matches=info=>creativeSizeAllowed(info.width,info.height,spec)&&(!video||
   (Number.isFinite(info.duration)&&info.duration>=9.95&&info.duration<=180.05&&Math.abs(info.duration-ad.duration)<=.25));
  try{
-  const info=await probeCreativeMedia(ad.src,video,11000);
+  const privateMedia=ad.src.includes('/taskflow-ads-media-drive-v1212/play/');
+  const src=privateMedia?await window.TaskFlowAdsDriveMedia.preview(ad.src,fbAuth.currentUser):ad.src;
+  const info=await probeCreativeMedia(src,video,privateMedia?40000:11000);
   if(matches(info)&&info.width===ad.width&&info.height===ad.height)return true;
  }catch(_){}
  if(video&&[campaignId,ad.id].every(id=>/^[A-Za-z0-9_-]{3,128}$/.test(id))){
@@ -4861,7 +4863,15 @@ async function loadAdDraftEditor(id){
  if(currentAdDraftId&&currentAdDraftId!==id)commitCurrentAd();const a=adDrafts.find(x=>x.id===id);if(!a)return;
  currentAdDraftId=id;$('adPlacement').value=a.placement||defaultPlacement();$('adName').value=a.name||'';$('destination').value=a.destination||'';updateObjectiveExperience();$('sound').value=String(!!a.sound);pendingMedia=a._blob?{blob:a._blob,meta:a.mediaMeta}:null;existingMediaMeta=a.mediaMeta||null;updateCreativeRules(false);
  if(a._blob){showPreviewBlob(a._blob,a.mediaMeta);setMediaStatus('Archivo listo · '+(a.mediaMeta?.name||'Creativo'),'ok')}
- else if(a.src&&a.mediaMeta&&!a.pendingMediaLocal){showPreviewUrl(a.src,a.mediaMeta);setMediaStatus('Creativo sincronizado · '+(a.mediaMeta?.name||'Archivo'),'ok')}
+ else if(a.src&&a.mediaMeta&&!a.pendingMediaLocal){
+  const src=a.src,uid=currentUser.id;
+  clearPreview();
+  try{
+   const url=src.includes('/taskflow-ads-media-drive-v1212/play/')?await window.TaskFlowAdsDriveMedia.preview(src,fbAuth.currentUser,a.mediaMeta):src;
+   if(currentAdDraft()!==a||a.src!==src||a._blob||currentUser?.id!==uid)return;
+   showPreviewUrl(url,a.mediaMeta);setMediaStatus('Creativo sincronizado · '+(a.mediaMeta?.name||'Archivo'),'ok');
+  }catch(_){if(currentAdDraft()===a&&!a._blob)setMediaStatus('No se pudo abrir la vista previa. El archivo se conserva.','error')}
+ }
  else{clearPreview();setMediaStatus(a.pendingMediaLocal?'El archivo se guardó en otro navegador o ya no está disponible. Selecciónalo de nuevo para publicar.':'No se ha seleccionado un archivo.',a.pendingMediaLocal?'error':'')}
  updateSoundVisibility();renderAdDraftList();review()
 }
@@ -5057,12 +5067,13 @@ async function uploadCreative(campaignId,ad,placement){
  const uploadLimitMs=Math.min(MEDIA_UPLOAD_LIMIT_MS,Math.max(5*60*1000,Math.ceil(ad._blob.size/(64*1024))*1000));
  const prefix='ads/media/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/';
  const firebasePrefix='ads/'+currentUser.id+'/'+campaignId+'/'+ad.id+'/';
- // Comprobar primero el almacenamiento reanudable para todos los formatos.
+ // Proveedores alternativos para entregar un archivo verificado.
  const providers=['firebase','blob'];
  // Preserve the original in Drive before confirming a new creative.
  if(typeof window.TaskFlowAdsDriveArchive!=='function')throw new Error('La conexión con Google Drive no está disponible. El archivo se conserva.');
  const originalFile=ad._blob,copyScope=[ownerUid,campaignId,ad.id,kind].join('|');
- const parallel=parallelMediaAllowed(originalFile,navigator.connection);
+ const preferOriginal=ad.mediaMeta.kind==='video'||originalFile.size>2*1024*1024;
+ const parallel=!preferOriginal&&parallelMediaAllowed(originalFile,navigator.connection);
  let archivePercent=0,deliveryPercent=0;
  function combinedProgress(phase,p){
   const value=Math.max(0,Math.min(100,Math.round(Number(p)||0)));
@@ -5070,7 +5081,9 @@ async function uploadCreative(campaignId,ad,placement){
   const line='Cargando publicidad: '+Math.round((archivePercent+deliveryPercent)/2)+' % · Drive '+archivePercent+' % · Entrega '+deliveryPercent+' %';
   setMediaStatus(line);msg(line);
  }
- const archiveOriginal=async()=>{
+ let archivePromise;
+ const archiveOriginal=()=>archivePromise??=saveOriginal();
+ const saveOriginal=async()=>{
  if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw Error('La sesión cambió.');
  const previousArchive=confirmedArchiveCopies.get(originalFile);
  if(previousArchive?.scope===copyScope){combinedProgress('drive',100);return previousArchive.value;}
@@ -5121,8 +5134,33 @@ async function uploadCreative(campaignId,ad,placement){
   if(!result||!/^https:\/\//i.test(result.src||'')||!String(result.storagePath||'').startsWith(firebasePrefix))throw new Error('Firebase no confirmó una subida válida.');
   return result;
  };
- let uploaded=null;
+ const attemptOriginal=async()=>{
+  const {archiveId}=await archiveOriginal();
+  const media=window.TaskFlowAdsDriveMedia;
+  const src=media.url(campaignId,ad.id,archiveId);
+  const preview=await media.preview(src,user,{size:originalFile.size,mime:originalFile.type});
+  const info=await probeCreativeMedia(preview,ad.mediaMeta.kind==='video',40000);
+  if(info.width!==ad.mediaMeta.width||info.height!==ad.mediaMeta.height||
+     (ad.mediaMeta.kind==='video'&&(!Number.isFinite(info.duration)||Math.abs(info.duration-ad.mediaMeta.duration)>.25)))
+   throw Error('La reproducción no coincide con las medidas o duración del original.');
+  return {src,storagePath:'drive:'+archiveId};
+ };
+ const tryOriginal=async()=>{
+  try{
+   setMediaStatus('Verificando la reproducción del original · '+creativeName);
+   const candidate=await attemptOriginal();
+   combinedProgress('delivery',100);
+   return candidate;
+  }catch(e){
+   errors.push({provider:'drive',code:e?.code||'',message:e?.message||''});
+   return null;
+  }
+ };
+ // Avoid a second large transfer on mobile. Other providers remain available
+ // if the original cannot be played. Smaller images keep parallel delivery.
+ let uploaded=preferOriginal?await tryOriginal():null;
  for(let i=0;i<providers.length;i++){
+  if(uploaded)break;
   const provider=providers[i];
    if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw new Error('La sesión cambió; el archivo original se conserva.');
    const label=provider==='firebase'?'carga reanudable':'carga segura';
@@ -5132,7 +5170,7 @@ async function uploadCreative(campaignId,ad,placement){
    const candidate=await(provider==='firebase'?attemptFirebase():attemptBlob());
     if(candidate){
      const info=await probeCreativeMedia(candidate.src,ad.mediaMeta.kind==='video',40000);
-     if(!creativeSizeAllowed(info.width,info.height,spec)||(ad.mediaMeta.kind==='video'&&(!Number.isFinite(info.duration)||Math.abs(info.duration-ad.mediaMeta.duration)>0.25)))throw new Error('El archivo remoto no coincide con el creativo original.');
+     if(!creativeSizeAllowed(info.width,info.height,spec)||info.width!==ad.mediaMeta.width||info.height!==ad.mediaMeta.height||(ad.mediaMeta.kind==='video'&&(!Number.isFinite(info.duration)||Math.abs(info.duration-ad.mediaMeta.duration)>0.25)))throw new Error('El archivo remoto no coincide con el creativo original.');
      uploaded=candidate;combinedProgress('delivery',100);break;
     }
   }catch(error){
@@ -5140,12 +5178,13 @@ async function uploadCreative(campaignId,ad,placement){
    console.warn('Carga ADS fallida, proveedor:',provider,'código:',String(error?.code||error?.name||'unknown'));
   }
  }
+ if(!uploaded&&!preferOriginal)uploaded=await tryOriginal();
  if(!uploaded){
   const permission=errors.some(e=>/unauthoriz|permission|forbidden|403|storage\/unauthenticated/i.test(e.code+' '+e.message));
   const timeout=errors.some(e=>/timeout|abort|tardó|agotó/i.test(e.code+' '+e.message));
-  const reason=permission?' Los servicios rechazaron los permisos de almacenamiento.':timeout?' Los servicios agotaron el tiempo de carga.':' Ninguno de los servicios confirmó el archivo.';
+  const reason=permission?' Los servicios rechazaron los permisos de almacenamiento.':timeout?' Los servicios agotaron el tiempo de carga.':'';
   setMediaStatus('Error al cargar: '+creativeName+'.'+reason+' El archivo permanece seleccionado.','error');
-  throw new Error('No se pudo cargar el archivo.'+reason+' Comprueba la conexión y vuelve a guardar; no necesitas seleccionar el archivo nuevamente.');
+  throw new Error('No se confirmó la reproducción del anuncio.'+reason+' Guarda el borrador y vuelve a intentarlo sin seleccionar de nuevo el archivo.');
  }
  if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw Error('La sesión cambió.');
  confirmedDeliveryCopies.set(originalFile,{scope:copyScope,value:uploaded});
@@ -5393,7 +5432,11 @@ let remoteSaved=false;
  finally{mediaSaveBusy=false;setMediaEditorLock(false);btn.disabled=false;next.disabled=false}
 }
 async function duplicateCampaign(id){
- const source=campaigns.find(c=>c.id===id);if(!source)return;if(normalizeCampaign(source).ads.some(a=>a.pendingMediaLocal)){toast('Sincroniza primero los archivos pendientes de esta campaña para duplicarla.');return}const sourceNorm=normalizeCampaign(source),newId=makeId(),ads=sourceNorm.ads.map(a=>({...a,id:makeAdId(),createdAt:now(),updatedAt:now()}));
+ const source=campaigns.find(c=>c.id===id);if(!source)return;if(normalizeCampaign(source).ads.some(a=>a.pendingMediaLocal)){toast('Sincroniza primero los archivos pendientes de esta campaña para duplicarla.');return}const sourceNorm=normalizeCampaign(source),newId=makeId(),ads=sourceNorm.ads.map(a=>{
+  const id=makeAdId();
+  const src=a.src?.includes('/taskflow-ads-media-drive-v1212/play/')?window.TaskFlowAdsDriveMedia.url(newId,id,a.mediaMeta.driveArchiveId):a.src;
+  return {...a,id,src,createdAt:now(),updatedAt:now()};
+ });
  const copy={...sourceNorm,id:newId,name:source.name+' - copia',status:'draft',approvalStatus:'pending',ads,adCount:ads.length,createdAt:now(),updatedAt:now(),ownerUid:currentUser.id};
  try{await syncCampaignDoc(copy);campaigns.unshift(copy);saveCampaigns();renderAll();toast('Campaña duplicada. La copia queda como borrador pendiente de revisión.')}catch(e){console.error(e);toast('No fue posible duplicar la campaña.')}
 }
@@ -5415,7 +5458,10 @@ async function confirmCreativeForLaunch(campaignId,a,placement,goal){
   let error;
   for(let attempt=0;attempt<2;attempt++){
    try{
-    const info=await probeCreativeMedia(a.src,a.mediaMeta.kind==='video',40000);
+    const privateMedia=a.src.includes('/taskflow-ads-media-drive-v1212/play/');
+    const src=privateMedia?await window.TaskFlowAdsDriveMedia.preview(a.src,fbAuth.currentUser,a.mediaMeta):a.src;
+    const info=await probeCreativeMedia(src,a.mediaMeta.kind==='video',40000);
+    if(privateMedia&&(info.width!==a.mediaMeta.width||info.height!==a.mediaMeta.height))throw Error('Las medidas no corresponden al archivo original.');
     if(!creativeSizeAllowed(info.width,info.height,spec)||(a.mediaMeta.kind==='video'&&(!Number.isFinite(info.duration)||Math.abs(info.duration-a.mediaMeta.duration)>0.25)))throw Error('Las medidas o duración del archivo remoto no coinciden.');
     error=null;break;
    }catch(e){error=e}

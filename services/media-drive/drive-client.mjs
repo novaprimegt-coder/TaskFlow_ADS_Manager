@@ -40,7 +40,7 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
  }
  async function metadata(id){
   if(!validId(id))fail('INVALID_FILE');
-  const r=await authorized(API+'/'+encodeURIComponent(id)+'?fields=id,name,mimeType,size,parents,appProperties,trashed,md5Checksum');
+  const r=await authorized(API+'/'+encodeURIComponent(id)+'?fields=id,name,mimeType,size,parents,appProperties,trashed,md5Checksum,sha256Checksum');
   if(!r.ok)fail('DRIVE_METADATA_FAILED');return r.json();
  }
  async function verifyFolder(){
@@ -93,7 +93,7 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
  async function verify(id,c,a){
   checkCoordinates(c);checkAsset(a);await verifyFolder();const m=await metadata(id);
   if(m.id!==id||m.trashed||!m.parents?.includes(resolvedFolderId)||m.mimeType!==a.mime||Number(m.size)!==a.size||Object.entries(props(c)).some(([k,v])=>m.appProperties?.[k]!==v))fail('DRIVE_ASSET_MISMATCH');
-  return {id,mime:m.mimeType,size:Number(m.size),md5:m.md5Checksum||null};
+  return {id,mime:m.mimeType,size:Number(m.size),md5:m.md5Checksum||null,...(/^[a-f0-9]{64}$/i.test(m.sha256Checksum||'')?{sha256:m.sha256Checksum.toLowerCase()}:{})};
  }
  // Caller must authorize owner preview or approved campaign before calling read.
  // Do not expose this method as an arbitrary file-id proxy.
