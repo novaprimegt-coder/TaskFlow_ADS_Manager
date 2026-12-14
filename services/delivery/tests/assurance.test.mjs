@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -342,7 +342,7 @@ test("Registro de dos anunciantes sin cruzar sus permisos ni afirmar entrega sin
   const id=url.split("/").pop(),owned=url.includes("/users/");
   if(owned)assert.ok(url.includes("/users/"+actor+"/"));
   const common={campaignId:id,status:"active",approvalStatus:"approved",placement:"entry",country:"ALL",ads:[{id:"ad_entry",placement:"entry"},{id:"ad_touch",placement:"interaction"}]};
-  return Response.json(encode(owned?{...common,ownerUid:actor,budget:4,budgetType:"daily"}:common).mapValue);
+  return Response.json(encode(owned?{...common,ownerUid:actor,budget:10000,budgetType:"daily"}:common).mapValue);
  }});
  const db={from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:null}),upsert:async item=>{saved.push(item);return {}}}),
   async rpc(name,args){
@@ -359,5 +359,77 @@ test("Registro de dos anunciantes sin cruzar sus permisos ni afirmar entrega sin
  const r=await run("cmp_two");
  assert.equal(r.ok,true);assert.equal(r.eligible,false);
  assert.deepEqual(saved.map(v=>v.owner_uid),["owner_one","owner_two"]);
+ assert.deepEqual(saved.map(v=>v.budget_cents),[1000000,1000000]);
  for(const r of saved)assert.equal(r.delivery_placements.join(","),"entry,interaction");
+});
+
+test("Estado privado completo por propietario con 1,021 campañas y más de mil códigos",async()=>{
+ const rows=Array.from({length:1021},(_,i)=>({campaign_id:"cmp_"+String(i).padStart(4,"0"),is_eligible:true,budget_type:"daily",budget_cents:100,billing_state:"legacy"}));
+ const codes=rows.flatMap((row,i)=>Array.from({length:i<40?13:1},(_,j)=>({campaign_id:row.campaign_id,creative_id:"ad_"+j,ad_code:String(100000+i*13+j)})));
+ let pages=0;
+ const db={from(name){
+  let after="",size=0,ids,owner;
+  return {select(){return this},eq(k,v){if(k==="owner_uid")owner=v;return this},
+   in(k,v){ids=v;return this},order(){return this},limit(n){size=n;return this},gt(k,v){after=v;return this},
+   maybeSingle:async()=>({data:null}),then(resolve){
+    if(name==="taskflow_ads_delivery_campaigns"){
+     assert.equal(owner,"owner_test");pages++;
+     resolve({data:rows.filter(c=>c.campaign_id>after).slice(0,size)});
+    }else{
+     assert.equal(name,"taskflow_ads_creative_codes");assert.ok(ids.length<=40);
+     resolve({data:codes.filter(c=>ids.includes(c.campaign_id)&&c.ad_code>after).slice(0,size)});
+    }
+   }};
+ }};
+ const {accountAdvertiserStatus}=implementation({jwtVerify:async()=>({payload:{sub:"owner_test"}})});
+ const result=await accountAdvertiserStatus(new Request("https://example.test/account/status",{headers:{Authorization:"Bearer qa"}}),db);
+ assert.equal(pages,11);assert.equal(result.campaigns.length,rows.length);
+ assert.equal(result.adCodes.length,codes.length);assert.equal(new Set(result.adCodes.map(c=>c.ad_code)).size,codes.length);
+ assert.equal(result.adCodes.at(-1).campaign_id,rows.at(-1).campaign_id);
+ assert.ok(result.campaigns.every(c=>c.is_eligible&&!("budget_cents" in c)));
+});
+
+test("El estado y la selección coinciden al vencer la prueba, el pago en Guatemala o la meta",()=>{
+ const {deliveryOpen}=implementation(),day="2026-12-14";
+ const row={is_eligible:true,budget_type:"daily",billing_state:"paid",billing_last_checked_at:"2026-12-15T05:59:59Z"};
+ assert.equal(deliveryOpen(row,day),true);
+ for(const changes of [{is_eligible:false},{billing_state:"rate_unconfigured"},{billing_state:"trial"},{billing_state:"trial",billing_trial_expires_at:"2000-01-01"},
+  {billing_last_checked_at:"2026-12-15T06:00:00Z"},{start_date:"2026-12-15"},{end_date:"2026-12-13"},{goal_suspended:true},{impression_goal:10,goal_delivered:10}])
+  assert.equal(deliveryOpen({...row,...changes},day),false,JSON.stringify(changes));
+});
+
+test("La comprobación de archivos solo consulta el almacén anterior y distingue cortes temporales",async()=>{
+ let calls=0;
+ const base="https://kt6bgw5amx9a1vij.public.blob.vercel-storage.com/ads/media/";
+ const {legacyMediaBlocked}=implementation({fetch:async(url,opts)=>{
+  calls++;assert.equal(opts.method,"HEAD");assert.equal(opts.redirect,"error");assert.equal(opts.credentials,"omit");
+  return new Response(null,{status:url.endsWith("gone")?410:503});
+ }});
+ for(const src of ["https://example.test/ads/media/gone",base+"../../other",base.replace(".com/",".com.example/")+"gone"])
+  assert.equal(await legacyMediaBlocked(src),false);
+ assert.equal(calls,0);assert.equal(await legacyMediaBlocked(base+"gone"),true);
+ assert.equal(await legacyMediaBlocked(base+"gone"),true);assert.equal(calls,1);
+ assert.equal(await legacyMediaBlocked(base+"slow"),false);assert.equal(await legacyMediaBlocked(base+"slow"),false);
+ assert.equal(calls,3);
+});
+
+test("El archivo con 403 cede el turno antes de reservar y un código ausente tampoco cuenta",async()=>{
+ const id="cmp_one",token="a5b682d1-16bc-4949-98ff-2bc3ad1bb171";
+ const row={campaign_id:id,creative_ids:["ad_bad","ad_ok"],placement:"banner",is_eligible:true,age_min:18,age_max:65,country:"ALL",budget_type:"daily",budget_cents:100,billing_state:"legacy"};
+ let probes=0,code="123456";const reserved=[];
+ const {choose}=implementation({jwtVerify:async()=>({payload:{sub:"viewer_test"}}),fetch:async(url,opts)=>{
+  if(opts.method==="HEAD"){probes++;return new Response(null,{status:403})}
+  const ad=(id,src)=>({mapValue:{fields:{id:{stringValue:id},type:{stringValue:"gif"},src:{stringValue:src}}}});
+  return Response.json({fields:{campaignId:{stringValue:id},status:{stringValue:"active"},approvalStatus:{stringValue:"approved"},
+   placement:{stringValue:"banner"},ads:{arrayValue:{values:[ad("ad_bad","https://kt6bgw5amx9a1vij.public.blob.vercel-storage.com/ads/media/old.gif"),ad("ad_ok","https://example.test/new.gif")]}}}});
+ }});
+ const db={from(name){
+  const result=name==="taskflow_ads_user_profiles"?{declared_age:30,profiling_consent:false}:name==="taskflow_ads_delivery_campaigns"?[row]:
+   name==="taskflow_ads_creative_codes"?{ad_code:code}:[];
+  return {select(){return this},eq(){return this},or(){return this},in(){return this},not(){return this},order(){return this},limit(){return this},
+   maybeSingle:async()=>({data:result}),then(resolve){resolve({data:result})}};
+ },async rpc(name,args){if(name==="taskflow_ads_register_international_selection"){reserved.push(args.p_creative_id);return {data:token}}return {data:[]}}};
+ const run=()=>choose(new Request("https://example.test/choose",{method:"POST",headers:{Authorization:"Bearer qa"},body:JSON.stringify({placement:"banner",slot:"banner_one",sessionId:token,recentCreativeKeys:["cmp_one|ad_ok"]})}),db);
+ assert.equal((await run()).adId,"ad_ok");assert.equal(probes,1);
+ code="";assert.equal((await run()).campaignId,null);assert.deepEqual(reserved,["ad_ok"]);
 });

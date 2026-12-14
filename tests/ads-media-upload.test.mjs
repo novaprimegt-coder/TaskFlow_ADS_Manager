@@ -280,3 +280,28 @@ test('tras reabrir un borrador recuperado se vuelve a guardar una sola campaña 
  assert.equal(finished,true);assert.equal(ctx.campaigns.length,1);assert.equal(saved.id,draft.id);assert.equal(saved.budget,10000);
  assert.equal(saved.status,'draft');assert.equal(saved.ads[0].pendingMediaLocal,false);assert.equal(saved.ads[0].mediaMeta.driveArchiveId,'receipt');
 });
+
+test("Resumen, presupuesto y anuncios habilitados excluyen bloqueos y conservan resultados históricos",()=>{
+ const overview=readFileSync(new URL("../ads-overview-v8.js",import.meta.url),"utf8");
+ const nodes={},owner="owner_test";
+ const sample={status:"active",approvalStatus:"approved",ownerUid:owner,budgetType:"daily",budget:10000,placement:"entry",ads:[{id:"ad_test",name:"Video"}]};
+ const rows=[{}, {budget:10000000}, {budget:10100}, {status:"paused"}, {approvalStatus:"pending"}, {start:"2099-01-01"},
+  {end:"2001-01-01"},{localPendingSync:true},{conflict:true},{missing:true},{},{},{}]
+  .map((x,i)=>({...sample,...x,id:"cmp_"+i,name:"Campaña "+i}));
+ const context={currentUser:{id:owner},campaignReady:c=>!c.missing,deliveryConflict:c=>c.conflict,
+  mediaUnavailable:new Set([owner+"|cmp_10"]),tfAdsInterestInventory:"possible",interestDeliveryWarning:()=>"",
+  readBillingState:id=>({cmp_1:{state:"rate_unconfigured",eligible:false},cmp_2:{state:"insufficient_balance",eligible:false},
+   cmp_11:{state:"trial",eligible:true,expiresAt:"2000-01-01"},cmp_12:{eligible:false}}[id]||{state:"legacy",eligible:true}),
+  document:{getElementById:id=>nodes[id]??={},querySelectorAll:()=>[]},rows,
+  metrics:{campaigns:Object.fromEntries(rows.map(c=>[c.id,{impressions:2,clicks:1,byAd:{ad_test:{impressions:2,clicks:1}}}]))}};
+ runInNewContext(functionSource("function campaignDeliveryState(","function locationLabel("),context);
+ runInNewContext(overview.slice(0,overview.indexOf("function sync(){cards()"))+`
+  api={campaigns:rows,campaignHasDelivery,publicationState};data=metrics;cards();analytics();
+  globalThis.activeList=active();globalThis.detail=drawActive();globalThis.history=drawImpressions();
+ })();`,context);
+ assert.equal(context.activeList.length,1);assert.equal(context.activeList[0].id,"cmp_0");
+ assert.equal(nodes.tfSummaryActive.textContent,"1");assert.match(nodes.tfSummaryTotal.textContent,/10,000\.00/);
+ assert.equal(nodes.tfSummaryImpressions.textContent,"26");assert.equal(nodes.tfSummaryClicks.textContent,"13");
+ assert.match(context.detail,/conversión GTQ\/USD/);assert.match(context.detail,/Archivo inaccesible/);
+ assert.match(context.history,/Campaña 3/);assert.match(nodes.tfAdsOverviewAnalytics.innerHTML,/Video · Campaña 3/);
+});

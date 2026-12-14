@@ -5,7 +5,7 @@
  // a safely idle page, never an editor, an upload, a login form or an error.
  (function watchRelease(){
   if(typeof document==='undefined'||!document.currentScript?.src)return;
-  const built=1224;
+  const built=1225;
   const page=Number(document.querySelector('meta[name="tf-ads-media-build"]')?.content||0);
   let touched=false,lastCheck=0,reloading=false;
   document.addEventListener('input',()=>{touched=true},{capture:true,once:true});

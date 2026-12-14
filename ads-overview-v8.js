@@ -15,7 +15,8 @@ let api=null,owner='',selected='',data=null,loadedAt=0,busy=null,serial=0,starte
 const $=id=>document.getElementById(id);
 const panel=()=>$('tfAdsSummaryDetail');
 const visible=()=>!!api?.currentUser&&document.visibilityState==='visible'&&$('overviewView')?.classList.contains('active')&&!$('appView')?.hidden;
-const active=()=>api?.campaigns?.filter(c=>c.status==='active')||[];
+const enabled=c=>api?.campaignHasDelivery?.(c)===true;
+const active=()=>api?.campaigns?.filter(enabled)||[];
 const sortedActive=()=>active().slice().sort((a,b)=>(placementRank[a.placement]??99)-(placementRank[b.placement]??99)
  ||String(a.name||'').localeCompare(String(b.name||''),'es'));
 const daily=()=>active().filter(c=>c.budgetType==='daily');
@@ -60,8 +61,9 @@ function ageBreakdown(m,ad){
  return rows.length?'<div class="tf-v8-age"><b>Clics por edad declarada</b>'+chart(rows,'Clics')+'</div>':note('Todavía no hay clics con edad declarada disponible.');
 }
 function drawActive(){
- const list=sortedActive();
- return list.length?list.map(c=>blocks(c,'<div class="tf-v8-tags"><span>'+esc(campaignTypes(c))+'</span><span>'+esc(c.budgetType==='daily'?'Presupuesto diario':'Presupuesto final')+': '+esc(currency(c))+'</span><span>'+number((c.ads||[]).length)+' anuncios</span></div><ul class="tf-v8-formats">'+formats(c)+'</ul>')).join(''):tableEmpty('No hay campañas activas.');
+ const list=sortedActive(),pending=api.campaigns.filter(c=>c.status==='active'&&!enabled(c));
+ const ready=list.length?list.map(c=>blocks(c,'<div class="tf-v8-tags"><span>'+esc(campaignTypes(c))+'</span><span>'+esc(c.budgetType==='daily'?'Presupuesto diario':'Presupuesto final')+': '+esc(currency(c))+'</span><span>'+number((c.ads||[]).length)+' anuncios</span></div><ul class="tf-v8-formats">'+formats(c)+'</ul>')).join(''):tableEmpty('No hay campañas con entrega habilitada.');
+ return ready+(pending.length?note('Solicitudes sin entrega confirmada')+pending.map(c=>blocks(c,'')).join(''):'');
 }
 function drawDaily(){
  const list=sortedActive().sort((a,b)=>Number(a.budgetType==='total')-Number(b.budgetType==='total'));
@@ -74,7 +76,7 @@ function drawTotal(){
  note('Esta suma corresponde al total de presupuestos diarios configurados. Las campañas con presupuesto final fijo no se suman aquí. No representa gasto efectuado.');
 }
 function drawImpressions(){
- const list=sortedActive();if(!list.length)return tableEmpty('No hay campañas activas.');
+ const list=api?.campaigns||[];if(!list.length)return tableEmpty('No existen campañas registradas.');
  let missing=0;
  const content=list.map(c=>{
   const m=verified(c);if(!m)missing++;
@@ -102,7 +104,7 @@ function drawClicks(){
   });
   const known=ads.filter(a=>a.value!==null&&Number.isFinite(a.value)&&a.value>=0);
   const ageAvailable=ads.some(a=>m?.byAd?.[a.id]?.clicksByAge||m?.byAd?.[a.id]?.byAge);
-  return blocks(c,'<p class="tf-v8-campaign-count">Clics confirmados · últimos 30 días: <b>'+(m?number(m.clicks):'—')+'</b> <small>· '+esc(c.status==='active'?'Activa':'No activa')+'</small></p>'+
+  return blocks(c,'<p class="tf-v8-campaign-count">Clics confirmados · últimos 30 días: <b>'+(m?number(m.clicks):'—')+'</b> <small>· '+esc(enabled(c)?'Entrega habilitada':'Sin entrega confirmada')+'</small></p>'+
    (known.length?chart(known.map(a=>({name:a.name,value:a.value})),'Clics'):'')+
    (ads.length?ads.map(a=>'<div class="tf-v8-click-ad"><div class="tf-v8-bar-caption"><b>'+esc(a.name)+'</b><span>'+esc(a.kind)+' · '+(a.value===null?'Sin datos':number(a.value)+' clics')+'</span></div>'+(ageAvailable?ageBreakdown(m,{id:a.id}):'')+'</div>').join(''):tableEmpty('Sin anuncios registrados.'))+
    (ads.length?(ageAvailable?note('Edades declaradas con consentimiento: se muestran grupos de 5 o más clics. Algunos clics no tendrán edad disponible.'):note('Clics por edad: datos no disponibles. El servidor todavía no registra edades asociadas a cada clic.')):'')+
@@ -114,15 +116,15 @@ const headings={active:'Campañas activas',daily:'Presupuesto por campaña',tota
 function setText(id,value){const el=$(id);if(el)el.textContent=value}
 function cards(){
  if(!api?.campaigns)return;
- const list=api.campaigns,activeList=active(),clicked=api.campaigns;
- const validActive=activeList.every(c=>verified(c)),validAll=clicked.every(c=>verified(c));
+ const list=api.campaigns,activeList=active();
+ const validAll=list.every(c=>verified(c));
  const sum=(arr,key)=>arr.reduce((a,c)=>a+(metric(c,key)||0),0);
  setText('tfSummaryActive',number(activeList.length));
  const nDaily=daily().length,nFixed=activeList.filter(c=>c.budgetType==='total').length;
  setText('tfSummaryDaily',number(nDaily)+(nDaily===1?' diario':' diarios')+' · '+number(nFixed)+(nFixed===1?' final':' finales'));
  setText('tfSummaryTotal',money(totalDaily()));
- setText('tfSummaryImpressions',activeList.length?(data&&validActive?number(sum(activeList,'impressions')):'—'):'0');
- setText('tfSummaryClicks',clicked.length?(data&&validAll?number(sum(clicked,'clicks')):'—'):'0');
+ setText('tfSummaryImpressions',list.length?(data&&validAll?number(sum(list,'impressions')):'—'):'0');
+ setText('tfSummaryClicks',list.length?(data&&validAll?number(sum(list,'clicks')):'—'):'0');
  const time=loadedAt?new Date(loadedAt).toLocaleTimeString('es-GT',{hour:'2-digit',minute:'2-digit'}):null;
  for(const el of document.querySelectorAll('[data-tf-summary-card]')){
   const chosen=el.dataset.tfSummaryCard===selected;
@@ -167,7 +169,7 @@ function analytics(){
  if(!target||!api?.campaigns)return;
  const live=sortedActive(),budgets=daily().filter(c=>Number(c.budget)>0);
  const rowBudget=budgets.map(c=>({label:c.name||'Campaña sin nombre',value:Math.max(0,Number(c.budget)||0)}));
- const knownAds=live.flatMap(c=>{
+ const knownAds=api.campaigns.flatMap(c=>{
   const m=verified(c);
   return (Array.isArray(c.ads)?c.ads:[]).map(a=>{
    const result=m?.byAd?.[a.id];
@@ -218,7 +220,7 @@ function analytics(){
    '</div>';
   }).join('')+'</div>':
   tableEmpty('Todavía no hay métricas confirmadas por anuncio. No se muestran gráficas de resultados ficticios.');
- const checked=live.length>0&&live.every(c=>!!verified(c));
+ const checked=api.campaigns.length>0&&api.campaigns.every(c=>!!verified(c));
  target.innerHTML=
   '<div class="tf-v11-insights-head"><div><span class="tf-v11-eyebrow">ANÁLISIS DE CAMPAÑAS</span><h3>Estadísticas y distribución</h3><p>Presupuestos configurados y resultados confirmados de tus anuncios.</p></div><span class="tf-v11-insights-mark">ADS <span>ANALYTICS</span></span></div>'+
   '<div class="tf-v11-insights-grid">'+
@@ -241,6 +243,7 @@ async function update(force=false){
  const session=api.currentUser.id,request=++serial;
  busy=(async()=>{
   try{
+   void api.loadCommercialStatus?.(force);
    const result=await window.TaskFlowADSModules.getVerifiedMetrics(api);
    if(request!==serial||api?.currentUser?.id!==session)return false;
    data=result;loadedAt=Date.now();sync();return true;

@@ -34,7 +34,8 @@ function declaredArea(value){
  if(!/^[A-Z]{2}$/.test(cc)||cc==="ZZ"||!valid.test(region)||!valid.test(city)||city&&!region)throw Error("BAD_INPUT");
  return {country:cc,region,city,neighborhood:""};
 }
-const today=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Guatemala",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+const dateGT=new Intl.DateTimeFormat("en-US",{timeZone:"America/Guatemala",year:"numeric",month:"2-digit",day:"2-digit"});
+const today=(at=new Date())=>{const parts=dateGT.formatToParts(at);
  const read=t=>parts.find(x=>x.type===t)?.value||"00";
  return read("year")+"-"+read("month")+"-"+read("day");
 };
@@ -201,6 +202,7 @@ async function sync(req,db){
 // documentos de terceros, presupuestos sin validar o campañas no aprobadas.
 async function syncOwnerCampaigns(req,db){
  const user=await identity(req);
+ const startedAt=new Date().toISOString();
  const base=FIREBASE+"users/"+encodeURIComponent(user.uid)+"/adsCampaigns";
  const list=[],seen=new Set();
  let pageToken="",complete=false;
@@ -237,15 +239,13 @@ async function syncOwnerCampaigns(req,db){
  }
  // Retirar de la entrega privada las campañas eliminadas por su propietario.
  // No deshabilitar registros en caso de paginación incompleta.
- if(complete){
-  const {data:known,error:readError}=await db.from("taskflow_ads_delivery_campaigns")
-   .select("campaign_id").eq("owner_uid",user.uid).limit(1000);
-  if(readError)throw Error("SYNC_FAILED");
-  const missing=(known||[]).map(x=>x.campaign_id).filter(id=>!seen.has(id));
-  if(missing.length){
+ if(complete&&failed===0){
+  const known=await ownerCampaignRows(db,user.uid,"campaign_id");
+  const missing=known.map(x=>x.campaign_id).filter(id=>!seen.has(id));
+  for(let i=0;i<missing.length;i+=40){
    const {error:writeError}=await db.from("taskflow_ads_delivery_campaigns")
     .update({is_eligible:false,goal_suspended:true,synced_at:new Date().toISOString()})
-    .eq("owner_uid",user.uid).in("campaign_id",missing);
+    .eq("owner_uid",user.uid).lt("synced_at",startedAt).in("campaign_id",missing.slice(i,i+40));
    if(writeError)throw Error("SYNC_FAILED");
   }
  }
@@ -523,6 +523,37 @@ async function playbackProfiles(db,campaignId,ad){
   return {hq,light,sourceHash:await digestHex(ad.src)};
  }catch(_){return undefined}
 }
+// El almacén anterior puede rechazar un archivo aunque siga publicado en
+// Firestore. Consultar únicamente este origen y nunca seguir redirecciones.
+const legacyStore="https://kt6bgw5amx9a1vij.public.blob.vercel-storage.com/ads/media/";
+const mediaHealth=new Map();
+async function legacyMediaBlocked(src){
+ if(typeof src!=="string"||!src.startsWith(legacyStore)||src.length>2048)return false;
+ const cached=mediaHealth.get(src);
+ if(cached?.until>Date.now())return cached.blocked;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),1200);
+ try{
+  const url=new URL(src);
+  if(!url.href.startsWith(legacyStore))return false;
+  const r=await fetch(url.href,{method:"HEAD",redirect:"error",credentials:"omit",signal:controller.signal});
+  const blocked=[403,404,410].includes(r.status);
+  if(blocked||r.ok){
+   if(mediaHealth.size>=256)mediaHealth.delete(mediaHealth.keys().next().value);
+   mediaHealth.set(src,{blocked,until:Date.now()+60000});
+  }
+  return blocked;
+ }catch(_){return false}finally{clearTimeout(timer)}
+}
+function deliveryOpen(c,day){
+ if(!c.is_eligible||c.goal_suspended||(Number(c.impression_goal)>0&&Number(c.goal_delivered)>=Number(c.impression_goal)))return false;
+ if((c.start_date&&c.start_date>day)||(c.end_date&&c.end_date<day)||dailyEquivalent(c)===null)return false;
+ if(c.billing_state==="trial")return Date.parse(c.billing_trial_expires_at)>Date.now();
+ if(c.billing_state==="paid"){
+  const checked=Date.parse(c.billing_last_checked_at);
+  return Number.isFinite(checked)&&today(new Date(checked))===day;
+ }
+ return c.billing_state==="legacy";
+}
 async function choose(req,db){
  const x=await body(req);
  const placement=String(x.placement||""),slot=String(x.slot||"");
@@ -562,16 +593,7 @@ async function choose(req,db){
   cursor=next;
  }
  // La zona procede únicamente de la declaración consentida del usuario.
- let pool=(rows||[]).filter(c=>{
-  if(c.billing_state==="trial"&&(!c.billing_trial_expires_at||Date.parse(c.billing_trial_expires_at)<=Date.now()))return false;
-  if(c.billing_state==="paid"){
-   const checked=String(c.billing_last_checked_at||"");
-   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Guatemala",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-   const checkDay=checked?new Intl.DateTimeFormat("en-CA",{timeZone:"America/Guatemala",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(checked)):"";
-   if(day!==checkDay)return false;
-  }
-  return !c.goal_suspended&&(!c.impression_goal||Number(c.goal_delivered)<Number(c.impression_goal))&&eligibleCandidate(c,context,d)&&dailyEquivalent(c)!==null;
- });
+ let pool=rows.filter(c=>deliveryOpen(c,d)&&eligibleCandidate(c,context,d));
  if(!pool.length)return {campaignId:null};
  const recent=[],counts=Object.create(null),quality=Object.create(null);
  // Las listas IN se envían en la URL. Mantenerlas acotadas incluso con IDs largos.
@@ -616,20 +638,20 @@ async function choose(req,db){
   }
   const creative=verified.get(campaign.campaign_id).find(a=>String(a.id)===candidate.id);
   if(!creative)continue;
+  const legacy=typeof creative.src==="string"&&creative.src.startsWith(legacyStore);
+  const profiles=(legacy||x.fullHD===true)?await playbackProfiles(db,campaign.campaign_id,creative):undefined;
+  if(legacy&&!profiles?.hq&&!profiles?.light&&await legacyMediaBlocked(creative.src))continue;
+  const {data:registered,error:codeError}=await db.from("taskflow_ads_creative_codes").select("ad_code")
+   .eq("campaign_id",campaign.campaign_id).eq("creative_id",String(creative.id)).maybeSingle();
+  if(codeError)throw Error("SELECT_FAILED");
+  if(!/^[0-9]{6}$/.test(String(registered?.ad_code||"")))continue;
   const audienceCountry=/^[A-Z]{2}$/.test(String(context.country||"").toUpperCase())?String(context.country).toUpperCase():"";
   const {data:token,error:failed}=await db.rpc("taskflow_ads_register_international_selection",
    {p_hash:hash,p_campaign_id:campaign.campaign_id,p_placement:placement,p_slot:slot,p_creative_id:String(creative.id),p_audience_country:audienceCountry});
   if(failed)throw Error("SELECT_FAILED");
   if(typeof token==="string"&&/^[a-f0-9-]{36}$/i.test(token)){
-   const [{data:registered,error:codeError},profiles]=await Promise.all([
-    db.from("taskflow_ads_creative_codes").select("ad_code").eq("campaign_id",campaign.campaign_id)
-     .eq("creative_id",String(creative.id)).maybeSingle(),
-    x.fullHD===true?playbackProfiles(db,campaign.campaign_id,creative):undefined
-   ]);
-   if(codeError)throw Error("SELECT_FAILED");
-   if(!/^[0-9]{6}$/.test(String(registered?.ad_code||"")))continue;
    return {campaignId:campaign.campaign_id,adId:String(creative.id),
-    adCode:String(registered.ad_code),selectionToken:token,profiles};
+    adCode:String(registered.ad_code),selectionToken:token,profiles:x.fullHD===true?profiles:undefined};
   }
  }
  return {campaignId:null};
@@ -860,24 +882,50 @@ async function interestInventoryState(db){
   return count===0?"empty":"possible";
  }catch(_){return "unknown"}
 }
+async function ownerCampaignRows(db,uid,fields){
+ const rows=[];
+ let cursor="";
+ for(;;){
+  let q=db.from("taskflow_ads_delivery_campaigns").select(fields)
+   .eq("owner_uid",uid).order("campaign_id").limit(100);
+  if(cursor)q=q.gt("campaign_id",cursor);
+  const {data:page,error}=await q;
+  if(error||!Array.isArray(page))throw Error("SELECT_FAILED");
+  rows.push(...page);
+  if(page.length<100)return rows;
+  const next=page.at(-1).campaign_id;
+  if(!next||next===cursor)throw Error("SELECT_FAILED");
+  cursor=next;
+ }
+}
 async function accountAdvertiserStatus(req,db){
  const user=await identity(req);
- const {data:campaigns,error}=await db.from("taskflow_ads_delivery_campaigns")
-  .select("campaign_id,billing_state,billing_trial_expires_at,is_eligible")
-  .eq("owner_uid",user.uid).limit(250);
- if(error)throw Error("SELECT_FAILED");
- const ids=(campaigns||[]).map(c=>c.campaign_id);
- let codes=[];
- if(ids.length){
-  const {data,error:codesError}=await db.from("taskflow_ads_creative_codes")
-   .select("campaign_id,creative_id,ad_code").in("campaign_id",ids).limit(3000);
-  if(codesError)throw Error("SELECT_FAILED");
-  codes=data||[];
+ const rows=await ownerCampaignRows(db,user.uid,
+  "campaign_id,billing_state,billing_trial_expires_at,is_eligible,billing_last_checked_at,goal_suspended,impression_goal,goal_delivered,start_date,end_date,budget_type,budget_cents");
+ const day=today();
+ const campaigns=rows.map(c=>({campaign_id:c.campaign_id,billing_state:c.billing_state,
+  billing_trial_expires_at:c.billing_trial_expires_at,is_eligible:deliveryOpen(c,day)}));
+ const codes=[];
+ for(let i=0;i<campaigns.length;i+=40){
+  const ids=campaigns.slice(i,i+40).map(c=>c.campaign_id);
+  let cursor="";
+  for(;;){
+   let q=db.from("taskflow_ads_creative_codes").select("campaign_id,creative_id,ad_code")
+    .in("campaign_id",ids).order("ad_code").limit(500);
+   if(cursor)q=q.gt("ad_code",cursor);
+   const {data:page,error}=await q;
+   if(error||!Array.isArray(page))throw Error("SELECT_FAILED");
+   codes.push(...page);
+   if(page.length<500)break;
+   const next=page.at(-1).ad_code;
+   if(!next||next===cursor)throw Error("SELECT_FAILED");
+   cursor=next;
+  }
  }
  const {data:grant,error:grantError}=await db.from("taskflow_ads_trial_grants")
   .select("campaign_id,created_at,expires_at").eq("owner_uid",user.uid).maybeSingle();
  if(grantError)throw Error("SELECT_FAILED");
- return {campaigns:campaigns||[],adCodes:codes,trial:grant||null,interestInventory:await interestInventoryState(db)};
+ return {complete:true,campaigns,adCodes:codes,trial:grant||null,interestInventory:await interestInventoryState(db)};
 }
 
 

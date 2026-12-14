@@ -362,10 +362,10 @@ function adSets(api){
   grouped.get(name).push(c);
  }
  const cards=[...grouped.entries()].map(([name,sets])=>{
-  const daily=sets.filter(c=>c.budgetType==='daily'&&c.status==='active').reduce((sum,c)=>sum+(Number(c.budget)||0),0);
+  const daily=sets.filter(c=>c.budgetType==='daily'&&api.campaignHasDelivery?.(c)===true).reduce((sum,c)=>sum+(Number(c.budget)||0),0);
   const rows=sets.map(c=>{
    const id=esc(c.id);
-   return '<article class="tf-adset-entry"><div class="tf-adset-entry-title"><b>'+esc(c.name)+'</b><small>'+esc(c.status==='active'?'Activa':c.status==='paused'?'Pausada':'Borrador')+' · '+esc(c.approvalStatus==='approved'?'Aprobado':c.approvalStatus==='rejected'?'Rechazado':'En revisión')+'</small></div>'+
+   return '<article class="tf-adset-entry"><div class="tf-adset-entry-title"><b>'+esc(c.name)+'</b><small>'+esc(api.campaignHasDelivery?.(c)?'Activa':c.status==='active'?api.publicationState(c):c.status==='paused'?'Pausada':'Borrador')+' · '+esc(c.approvalStatus==='approved'?'Aprobado':c.approvalStatus==='rejected'?'Rechazado':'En revisión')+'</small></div>'+
     '<div class="tf-adset-details">'+esc(campaignPlacements(c))+' · '+esc(c.budgetType==='total'?'Total':'Diario')+' '+esc(money(c.budget))+' · '+esc([c.city,c.region,c.country].filter(Boolean).join(', ')||'Ubicación general')+'</div>'+
     '<div class="tf-adset-entry-tools"><label>Campaña superior<input data-tf-adset-group="'+id+'" maxlength="120" value="'+esc(c.campaignGroup||c.name||'')+'" aria-label="Agrupación de '+esc(c.name)+'"></label>'+
     '<button type="button" data-tf-action="adset-group-save" data-id="'+id+'">Guardar grupo</button>'+
@@ -374,7 +374,7 @@ function adSets(api){
   }).join('');
   return '<section class="tf-tool-panel tf-adset-group"><div class="tf-tool-heading"><h3>'+esc(name)+'</h3></div><p class="tf-tool-note">'+sets.length+' conjunto(s) · '+money(daily)+' en presupuestos diarios activos. Los presupuestos totales se contabilizan por separado.</p><div class="tf-adset-group-entries">'+rows+'</div><button type="button" data-tf-action="adset-new" data-group="'+esc(name)+'">Crear conjunto en este grupo</button></section>';
  }).join('');
- return '<div class="tf-tool-kpis">'+mini(grouped.size,'Campañas superiores')+mini(api.campaigns.length,'Conjuntos operativos')+mini(api.campaigns.filter(c=>c.status==='active'&&c.approvalStatus==='approved').length,'Conjuntos activos y aprobados')+'</div>'+
+ return '<div class="tf-tool-kpis">'+mini(grouped.size,'Campañas superiores')+mini(api.campaigns.length,'Conjuntos operativos')+mini(api.campaigns.filter(c=>api.campaignHasDelivery?.(c)===true).length,'Conjuntos activos y aprobados')+'</div>'+
  '<p class="tf-tool-note">Cada conjunto conserva su propia audiencia, presupuesto, calendario, formato y anuncios. La agrupación es administrativa; no combina ni redistribuye presupuestos de diferentes conjuntos.</p>'+
  '<div class="tf-adsets-groups">'+(cards||'<p class="tf-tool-empty">Todavía no hay conjuntos. Crea una campaña para configurar el primero.</p>')+'</div>'+
  '<button type="button" data-tf-action="adset-new">Crear conjunto nuevo</button>';
@@ -629,7 +629,7 @@ function budgetRows(api){
  }).join('')||'<p class="tf-tool-empty">No hay campañas con presupuesto.</p>';
 }
 function budgets(api){
- const active=api.campaigns.filter(c=>c.status==='active');
+ const active=api.campaigns.filter(c=>api.campaignHasDelivery?.(c)===true);
  const day=active.filter(c=>c.budgetType==='daily').reduce((s,c)=>s+(Number(c.budget)||0),0);
  const total=api.campaigns.filter(c=>c.budgetType==='total').reduce((s,c)=>s+(Number(c.budget)||0),0);
  const totalActive=active.filter(c=>c.budgetType==='total');
