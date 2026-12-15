@@ -120,6 +120,47 @@ function budgetImpressionQuote(budget,kind,start,end){
  const raw=Math.floor(cents/5),total=kind==='total'?raw:days?raw*days:0;
  return {valid:true,unit:Math.min(limit,raw),target:Math.min(limit,total),capped:raw>limit||total>limit};
 }
+// La ubicación objetivo y el dispositivo del espectador no fijan la moneda.
+function budgetCurrency(countryCode){
+ const code=normalize(countryCode);
+ if(code==="gt"||code==="guatemala")return "GTQ";
+ if(code==="mx"||code==="mexico")return "MXN";
+ return "USD";
+}
+async function accountCountry(db,uid,token){
+ const {data:account,error}=await db.from("taskflow_ads_advertiser_enrollment")
+  .select("registration_country").eq("owner_uid",uid).maybeSingle();
+ if(error)throw Error("ACCOUNT_UNAVAILABLE");
+ if(account?.registration_country)return account.registration_country;
+ const profile=await firestore("users/"+encodeURIComponent(uid)+"/adsManager/business",token);
+ if(profile?.ownerUid&&profile.ownerUid!==uid)throw Error("NO_ACCESS");
+ const raw=String(profile?.country||"").trim().toUpperCase();
+ const countryCode=/^[A-Z]{2}$/.test(raw)?raw:budgetCurrency(raw)==="MXN"?"MX":budgetCurrency(raw)==="GTQ"?"GT":"ZZ";
+ if(!account)return countryCode;
+ const result=await db.rpc("taskflow_ads_account_country",{p_uid:uid,p_country:countryCode});
+ if(result.error||!result.data)throw Error("ACCOUNT_UNAVAILABLE");
+ return result.data;
+}
+// Solo se agrupan archivos cuyo contenido fue confirmado por el almacenamiento.
+async function verifiedHashes(db,ownerUid,ads,previous){
+ const hashes=Object.create(null);
+ const ids=new Map();
+ for(const ad of Array.isArray(ads)?ads:[]){
+  const archive=ad.mediaMeta?.driveArchiveId;
+  if(/^[0-9a-f-]{36}$/i.test(archive))ids.set(archive,[...(ids.get(archive)||[]),ad.id]);
+  else if(previous?.[ad.id])hashes[ad.id]=previous[ad.id];
+ }
+ if(ids.size&&ids.size<=12){
+  const {data,error}=await db.from("taskflow_ads_drive_uploads").select("id,content_sha256")
+   .eq("owner_uid",ownerUid).eq("state","stored").in("id",[...ids.keys()]);
+  if(error)throw Error("SYNC_FAILED");
+  for(const row of data||[]){
+   if(!/^[a-f0-9]{64}$/.test(row.content_sha256))continue;
+   for(const adId of ids.get(row.id)||[])hashes[adId]=row.content_sha256;
+  }
+ }
+ return hashes;
+}
 async function sync(req,db){
  const user=await identity(req),x=await body(req),id=String(x?.campaignId||"");
  if(!VALID.test(id))throw Error("BAD_INPUT");
@@ -162,7 +203,7 @@ async function sync(req,db){
  if(deliveryPlacements.length>1||deliveryPlacements.some(p=>p!==placement))fingerprintData.push(Object.entries(creativeMap).sort(([a],[b])=>a.localeCompare(b)));
  const configDigest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(fingerprintData)));
  const configHash=[...new Uint8Array(configDigest)].map(x=>x.toString(16).padStart(2,"0")).join("");
- const {data:old,error:oldError}=await ref.select("owner_uid,impression_goal,goal_config_hash,goal_suspended")
+ const {data:old,error:oldError}=await ref.select("owner_uid,impression_goal,goal_config_hash,goal_suspended,creative_hashes")
   .eq("campaign_id",id).maybeSingle();
  if(oldError)throw Error("SYNC_FAILED");
  if(old&&old.owner_uid!==ownerUid)throw Error("NO_ACCESS");
@@ -170,7 +211,7 @@ async function sync(req,db){
  const radiusSupported=Number(owner.radius||0)===0;
   const active=owner.status==="active"&&owner.approvalStatus==="approved"&&!!creativeMap&&deliveryPlacements.includes(placement)&&eligibleOnPublic(publicly,id,placement)&&scheduled&&!suspended&&radiusSupported&&topicsMatch;
  const record={
-  campaign_id:id,owner_uid:ownerUid,budget_cents:amountCents,budget_type:kind,delivery_strategy:strategy,frequency_cap:cap,budget_distribution:distribution,ab_test:abTest,creative_ids:creatives,placement,delivery_placements:deliveryPlacements,creative_placements:creativeMap||{},requested_impressions:requestedImpressions,config_hash:configHash,goal_suspended:suspended,
+  campaign_id:id,owner_uid:ownerUid,creative_hashes:await verifiedHashes(db,ownerUid,owner.ads,old?.creative_hashes),budget_cents:amountCents,budget_type:kind,delivery_strategy:strategy,frequency_cap:cap,budget_distribution:distribution,ab_test:abTest,creative_ids:creatives,placement,delivery_placements:deliveryPlacements,creative_placements:creativeMap||{},requested_impressions:requestedImpressions,config_hash:configHash,goal_suspended:suspended,
   country:String(owner.country||"").slice(0,10),region:String(owner.region||"").slice(0,110),city:String(owner.city||"").slice(0,110),neighborhood:String(owner.neighborhood||"").slice(0,100),
   age_min:Math.min(120,Math.max(0,Number(owner.ageMin)||18)),age_max:Math.min(120,Math.max(0,Number(owner.ageMax)||65)),
   start_date:start,end_date:end,
@@ -180,6 +221,7 @@ async function sync(req,db){
  // La inscripción no depende de la fecha editable del perfil Firestore.
  const {data:enrolledAt,error:enrollError}=await db.rpc("taskflow_ads_enroll_advertiser",{p_owner_uid:ownerUid});
  if(enrollError||!enrolledAt)throw Error("SYNC_FAILED");
+ await accountCountry(db,ownerUid,user.token);
  // Un código permanente por creativo, único en todo TaskFlow ADS.
  const {data:codes,error:codesError}=await db.rpc("taskflow_ads_assign_creative_codes",{
   p_campaign_id:id,p_creative_ids:[...ownIds].slice(0,12)
@@ -359,7 +401,9 @@ function sample(pool,counts,signals={}){
    objective==="traffic"&&connected&&Number(measured.clicks)>=20?outcomeRate/.004:
    ["sales","leads","app"].includes(objective)&&connected&&Number(measured.clicks)>=20?outcomeRate/.004:1;
   const performance=Math.max(.75,Math.min(1.8,Math.sqrt(Math.max(.1,ratio))));
-  const share=scale*deliveryPace*performance/(1+shown*repeatPenalty);
+  const progress=budgetProgress(item,today());
+  const remaining=progress.limit?Math.max(.05,1-progress.delivered/progress.limit):1;
+  const share=scale*deliveryPace*performance*remaining/(1+shown*repeatPenalty);
   // No advertiser receives a hard guarantee: exposure opportunities are finite.
   const random=-Math.log(Math.max(1e-12,crypto.getRandomValues(new Uint32Array(1))[0]/4294967296));
   const score=random/Math.max(.01,share);
@@ -496,11 +540,25 @@ function rotationExclusions(hints,recent,placement,slot){
  }
  return blocked;
 }
+// El orden ponderado de campañas se conserva tras la primera vuelta.
+// Separar el último archivo aunque vuelva a publicarse con otro código.
+function assetKey(c,id){
+ const hash=c.creative_hashes?.[id];
+ return /^[a-f0-9]{64}$/.test(hash||"")?hash:rotationKey(c.campaign_id,id);
+}
 function orderedRotationCandidates(pool,placement,ranks,blocked){
+ const last=new Set();
+ for(const c of pool)for(const id of c.creative_ids||[]){
+  if(rotationRank(ranks,c.campaign_id,id)===0||blocked.has(rotationKey(c.campaign_id,id)))last.add(assetKey(c,id));
+ }
+
  return pool.flatMap(campaign=>(Array.isArray(campaign.creative_ids)?campaign.creative_ids:[])
   .filter(id=>(campaign.creative_placements?.[id]??campaign.placement)===placement&&rotationKey(campaign.campaign_id,id)&&!blocked.has(rotationKey(campaign.campaign_id,id)))
   .map(id=>({campaign,id,rank:rotationRank(ranks,campaign.campaign_id,id)})))
-  .sort((a,b)=>compareRotation(a.rank,b.rank));
+  .sort((a,b)=>{
+   const group=x=>last.has(assetKey(x.campaign,x.id))?(x.rank===0?3:2):x.rank===Infinity?0:1;
+   return group(a)-group(b)||(a.campaign===b.campaign?compareRotation(a.rank,b.rank):0);
+  });
 }
 // Enviar solo los tamaños de las copias Full HD vinculadas al archivo público.
 // El servicio de video vuelve a validar la autorización al solicitar los bytes.
@@ -544,7 +602,14 @@ async function legacyMediaBlocked(src){
   return blocked;
  }catch(_){return false}finally{clearTimeout(timer)}
 }
+function budgetProgress(c,day){
+ const limit=Math.min(10000000,Math.floor(Number(c.budget_cents)/5));
+ const delivered=Number(c.budget_type==="daily"?(c.counted_day===day?c.counted_daily:0):c.counted_total)||0;
+ return {limit,delivered};
+}
 function deliveryOpen(c,day){
+ const {limit,delivered}=budgetProgress(c,day);
+ if(delivered>=limit)return false;
  if(!c.is_eligible||c.goal_suspended||(Number(c.impression_goal)>0&&Number(c.goal_delivered)>=Number(c.impression_goal)))return false;
  if((c.start_date&&c.start_date>day)||(c.end_date&&c.end_date<day)||dailyEquivalent(c)===null)return false;
  if(c.billing_state==="trial")return Date.parse(c.billing_trial_expires_at)>Date.now();
@@ -552,7 +617,7 @@ function deliveryOpen(c,day){
   const checked=Date.parse(c.billing_last_checked_at);
   return Number.isFinite(checked)&&today(new Date(checked))===day;
  }
- return c.billing_state==="legacy";
+ return c.billing_state==="legacy"||c.billing_state==="complimentary";
 }
 async function choose(req,db){
  const x=await body(req);
@@ -581,7 +646,7 @@ async function choose(req,db){
  let cursor="";
  for(;;){
   let query=db.from("taskflow_ads_delivery_campaigns")
-  .select("campaign_id,placement,delivery_placements,creative_placements,country,region,city,neighborhood,age_min,age_max,start_date,end_date,budget_cents,budget_type,delivery_strategy,frequency_cap,budget_distribution,ab_test,creative_ids,is_eligible,objective,impression_goal,goal_delivered,goal_suspended,billing_state,billing_trial_expires_at,billing_last_checked_at")
+  .select("campaign_id,placement,delivery_placements,creative_placements,country,region,city,neighborhood,age_min,age_max,start_date,end_date,counted_day,counted_daily,counted_total,budget_cents,budget_type,delivery_strategy,frequency_cap,budget_distribution,ab_test,creative_ids,creative_hashes,is_eligible,objective,impression_goal,goal_delivered,goal_suspended,billing_state,billing_trial_expires_at,billing_last_checked_at")
   .eq("is_eligible",true).or("placement.eq."+placement+",delivery_placements.cs.{"+placement+"}").in("country",geoFilter).order("campaign_id").limit(100);
   if(cursor)query=query.gt("campaign_id",cursor);
   const {data:page,error}=await query;
@@ -901,7 +966,7 @@ async function ownerCampaignRows(db,uid,fields){
 async function accountAdvertiserStatus(req,db){
  const user=await identity(req);
  const rows=await ownerCampaignRows(db,user.uid,
-  "campaign_id,billing_state,billing_trial_expires_at,is_eligible,billing_last_checked_at,goal_suspended,impression_goal,goal_delivered,start_date,end_date,budget_type,budget_cents");
+  "campaign_id,billing_state,billing_trial_expires_at,is_eligible,billing_last_checked_at,goal_suspended,impression_goal,goal_delivered,start_date,end_date,budget_type,budget_cents,counted_day,counted_daily,counted_total");
  const day=today();
  const campaigns=rows.map(c=>({campaign_id:c.campaign_id,billing_state:c.billing_state,
   billing_trial_expires_at:c.billing_trial_expires_at,is_eligible:deliveryOpen(c,day)}));
@@ -925,7 +990,8 @@ async function accountAdvertiserStatus(req,db){
  const {data:grant,error:grantError}=await db.from("taskflow_ads_trial_grants")
   .select("campaign_id,created_at,expires_at").eq("owner_uid",user.uid).maybeSingle();
  if(grantError)throw Error("SELECT_FAILED");
- return {complete:true,campaigns,adCodes:codes,trial:grant||null,interestInventory:await interestInventoryState(db)};
+ const countryCode=await accountCountry(db,user.uid,user.token);
+ return {complete:true,campaigns,adCodes:codes,budgetCurrency:budgetCurrency(countryCode),trial:grant||null,interestInventory:await interestInventoryState(db)};
 }
 
 

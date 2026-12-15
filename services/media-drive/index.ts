@@ -67,7 +67,7 @@ async function withLease(db,r,fn){
 }
 async function persistProgress(db,r,lease,result){
  const offset=Number(result.offset);check(Number.isSafeInteger(offset)&&offset>=Number(r.bytes_confirmed)&&offset<=Number(r.byte_size),'DRIVE_PROGRESS_INVALID');
- if(result.complete){const v=await storage().verify(result.id,coordinates(r),asset(r));return patch(db,r.id,r.owner_uid,lease,{state:'stored',bytes_confirmed:v.size,drive_file_id:v.id,session_uri:null})}
+ if(result.complete){const v=await storage().verify(result.id,coordinates(r),asset(r));return patch(db,r.id,r.owner_uid,lease,{state:'stored',bytes_confirmed:v.size,drive_file_id:v.id,content_sha256:v.sha256||null,session_uri:null})}
  return patch(db,r.id,r.owner_uid,lease,{bytes_confirmed:offset});
 }
 // Stream the verified original. A preview is a short-lived capability, never a

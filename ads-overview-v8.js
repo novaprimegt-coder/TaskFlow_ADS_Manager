@@ -2,10 +2,10 @@
 (()=>{'use strict';
 const rootId='overviewView';
 const fmt=new Intl.NumberFormat('es-GT',{maximumFractionDigits:0});
-const cur=new Intl.NumberFormat('es-GT',{style:'currency',currency:'GTQ'});
+const cur=()=>new Intl.NumberFormat('es-GT',{style:'currency',currency:api?.currentUser?.budgetCurrency||'GTQ',currencyDisplay:'code'});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=v=>fmt.format(Number(v)||0);
-const money=v=>cur.format(Number(v)||0);
+const money=v=>cur().format(Number(v)||0);
 const labels={banner:'Banner',entry:'Anuncio de ingreso',interaction:'Por interacción'};
 const placementRank={banner:0,entry:1,interaction:2};
 const formatsAllowed={banner:'1200 × 180 o 2400 × 360',entry:'1080 × 1920 o 2160 × 3840',interaction:'1080 × 1920 o 2160 × 3840'};
@@ -112,7 +112,7 @@ function drawClicks(){
  }).join('');
 }
 const handlers={active:drawActive,daily:drawDaily,total:drawTotal,impressions:drawImpressions,clicks:drawClicks};
-const headings={active:'Campañas activas',daily:'Presupuesto por campaña',total:'Presupuesto final',impressions:'Impresiones por anuncio',clicks:'Clics por anuncio y edad'};
+const headings={active:'Campañas activas',daily:'Presupuesto por campaña',total:'Total diario',impressions:'Impresiones por anuncio',clicks:'Clics por anuncio y edad'};
 function setText(id,value){const el=$(id);if(el)el.textContent=value}
 function cards(){
  if(!api?.campaigns)return;

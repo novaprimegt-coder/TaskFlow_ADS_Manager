@@ -4,7 +4,8 @@
 const METRICS_URL='https://taskflow-ads-media.vercel.app/api/analytics';
 const VERIFIED_METRICS_URL='https://vgjpzvkfzahziwzwwkbx.supabase.co/functions/v1/taskflow-ads-delivery/metrics';
 const number=v=>new Intl.NumberFormat('es-GT').format(Number(v)||0);
-const money=v=>new Intl.NumberFormat('es-GT',{style:'currency',currency:'GTQ'}).format(Number(v)||0);
+const budgetCurrency=()=>current?.currentUser?.budgetCurrency||'GTQ';
+const money=(v,code=budgetCurrency())=>new Intl.NumberFormat('es-GT',{style:'currency',currency:code,currencyDisplay:'code'}).format(Number(v)||0);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safe=v=>{try{const u=new URL(String(v||''));return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch(_){return ''}};
 const objective={awareness:'Reconocimiento',traffic:'Tráfico',engagement:'Interacción',leads:'Clientes potenciales',sales:'Ventas',app:'Aplicación'};
@@ -464,7 +465,7 @@ async function paintConversions(api){
   '<div class="tf-tool-table-scroll"><table class="tf-tool-table"><thead><tr><th>Campaña</th><th>Objetivo</th><th>Indicador</th><th>Resultado 30 días</th><th>Estado de medición</th></tr></thead><tbody>'+
   (api.campaigns.map(c=>{const m=data.campaigns[c.id],r=goalResult(c,m);
    const revenue=c.objective==='sales'&&m?.trackingConfigured&&Number(m.goalEvents?.revenueGtqMinor)>0?
-    '<small>Valor de compras GTQ: '+esc(money(Number(m.goalEvents.revenueGtqMinor)/100))+'</small>':'';
+    '<small>Valor de compras en quetzales · '+esc(money(Number(m.goalEvents.revenueGtqMinor)/100,'GTQ'))+'</small>':'';
    return '<tr><td><b>'+esc(c.name)+'</b></td><td>'+esc(objective[c.objective]||c.objective||'')+'</td><td>'+esc(r.name)+'</td><td><b>'+esc(r.value)+'</b>'+revenue+'</td><td>'+esc(r.proof)+'</td></tr>'
   }).join('')||'<tr><td colspan="5">No hay campañas.</td></tr>')+'</tbody></table></div>';
  }catch(e){if(target.isConnected)target.textContent='No fue posible obtener un informe exacto del servidor.'}
@@ -616,7 +617,7 @@ function budgetRows(api){
    '<small>'+esc(avg)+'</small>'+
    '<small>Distribución de creativos: '+esc(c.budgetDistribution==='equal'?'Partes iguales':'Automática')+'</small></div>'+
    '<div class="tf-tool-budget-edit">'+
-   '<label>Importe (GTQ)<input aria-label="Presupuesto para '+name+'" data-tf-budget="'+id+'" type="number" min="1" max="10000000" step="0.01" value="'+esc((Number(c.budget)||0).toFixed(2))+'"></label>'+
+   '<label>Importe ('+budgetCurrency()+')<input aria-label="Presupuesto para '+name+'" data-tf-budget="'+id+'" type="number" min="1" max="10000000" step="0.01" value="'+esc((Number(c.budget)||0).toFixed(2))+'"></label>'+
    '<label>Tipo<select aria-label="Tipo de presupuesto para '+name+'" data-tf-budget-type="'+id+'">'+
    '<option value="daily"'+(kind==='daily'?' selected':'')+'>Diario</option><option value="total"'+(kind==='total'?' selected':'')+'>Total</option></select></label>'+
    '<label>Inicio<input aria-label="Inicio para '+name+'" data-tf-budget-start="'+id+'" type="date" value="'+esc(c.start||'')+'"></label>'+
@@ -625,7 +626,7 @@ function budgetRows(api){
    '<label>Frecuencia<select aria-label="Máximo de selecciones por sesión para '+name+'" data-tf-budget-frequency="'+id+'">'+[1,2,3].map(n=>'<option value="'+n+'"'+(n===([1,2,3].includes(Number(c.frequencyCap))?Number(c.frequencyCap):3)?' selected':'')+'>'+n+' por sesión y día</option>').join('')+'</select></label>'+
    '<label class="tf-budget-ab-toggle">Prueba A/B<input aria-label="Prueba A/B para '+name+'" data-tf-budget-abtest="'+id+'" type="checkbox"'+(c.abTest===true?' checked':'')+(!hasComparableCreatives(c)?' disabled':'')+'></label>'+
    '<button data-tf-action="budget-save" data-id="'+id+'" type="button">Guardar presupuesto</button></div>'+
-    '<div class="tf-impression-request-row tf-budget-quote-row"><div><b>Impresiones según presupuesto</b><output data-tf-budget-quote="'+id+'" class="tf-quote-value" aria-live="polite">'+esc(quoteMarkup(c))+'</output><small>Q0.05 por impresión como referencia. El cupo necesita validación de capacidad. La meta anterior se conserva si no cambias el presupuesto ni el período.</small></div></div></article>';
+    '<div class="tf-impression-request-row tf-budget-quote-row"><div><b>Impresiones según presupuesto</b><output data-tf-budget-quote="'+id+'" class="tf-quote-value" aria-live="polite">'+esc(quoteMarkup(c))+'</output><small>Referencia de '+money(.05)+' por impresión. Sin cobros hasta nuevo aviso. El cupo necesita validación de capacidad. La meta anterior se conserva si no cambias el presupuesto ni el período.</small></div></div></article>';
  }).join('')||'<p class="tf-tool-empty">No hay campañas con presupuesto.</p>';
 }
 function budgets(api){
@@ -679,7 +680,7 @@ async function changeBudget(button,id){
  const amount=Number(field('budget')?.value),kind=field('budget-type')?.value;
  const start=String(field('budget-start')?.value||'').trim(),end=String(field('budget-end')?.value||'').trim();
   const deliveryStrategy=String(field('budget-strategy')?.value||''),frequencyCap=Number(field('budget-frequency')?.value),abTest=field('budget-abtest')?.checked===true;
- if(!Number.isFinite(amount)||amount<1||amount>10000000||Math.abs(Math.round(amount*100)-amount*100)>0.000001){api.toast('Introduce un presupuesto válido de Q1.00 a Q10,000,000.00, con máximo dos decimales.');return}
+ if(!Number.isFinite(amount)||amount<1||amount>10000000||Math.abs(Math.round(amount*100)-amount*100)>0.000001){api.toast('Introduce un presupuesto válido de '+money(1)+' a '+money(10000000)+', con máximo dos decimales.');return}
  if(!['daily','total'].includes(kind)){api.toast('Selecciona un tipo de presupuesto válido.');return}
  if(budgetDayCount(start,start)!==1){api.toast('Selecciona una fecha de inicio válida.');return}
  if(kind==='total'&&!end){api.toast('El presupuesto total necesita una fecha de finalización.');return}

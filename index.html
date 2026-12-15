@@ -3,7 +3,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"/>
-<meta name="tf-ads-media-build" content="1225"/>
+<meta name="tf-ads-media-build" content="1226"/>
 <meta content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" name="viewport"/>
 <meta content="#08111f" name="theme-color"/>
 <title>TaskFlow ADS Manager</title>
@@ -525,7 +525,7 @@ body{font-family:Arial,Helvetica,sans-serif;color:var(--meta-text)}
 #uploadZone #creativeFile:focus-visible{outline:none!important}
 </style>
 <script src="https://taskflow-ads-media.vercel.app/blob-client.js?v=ads-500mb-multipart-20261106" defer></script>
-<script src="./ads-drive-archive-v1212.js?v=1225" defer></script>
+<script src="./ads-drive-archive-v1212.js?v=1226" defer></script>
 <style id="tfAdsNoOverflowMetric">
 #overviewView .metric{min-width:0;overflow:hidden;padding:14px 15px;border:1px solid #dfe5ed;border-radius:12px;box-shadow:0 3px 10px rgba(25,45,75,.035)}
 #overviewView .metric:before{width:3px;background:#1478eb}
@@ -892,8 +892,8 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 <link rel="stylesheet" href="./ads-budget-spacing-v12-5.css?v=1">
 <script src="./ads-impression-quote-v12-5.js?v=1"></script>
 <script defer src="./ads-dialogs-v12-4.js?v=1"></script>
-<script defer src="./ads-manager-modules.js?v=1225"></script>
-<script defer src="./ads-overview-v8.js?v=1225"></script>
+<script defer src="./ads-manager-modules.js?v=1226"></script>
+<script defer src="./ads-overview-v8.js?v=1226"></script>
 <style id="tfAdsCrystalizedHero2026">
 /* Fondo animado exclusivo del encabezado de inicio de sesión; no modifica el formulario. */
 #authView .auth-hero{
@@ -2341,6 +2341,10 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 .tf-background-actions{display:flex;gap:8px;flex-wrap:wrap}
 .tf-background-actions button{min-height:40px;flex:1;white-space:normal}
 </style>
+<style>
+#tfSummaryTotal{font-size:clamp(13px,3.4vw,24px);font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:normal}
+@media(max-width:540px){.tf-ads-summary-card[data-tf-summary-card="total"]{grid-column:1/-1}}
+</style>
 </head>
 <body>
 
@@ -2484,6 +2488,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <form id="authForm" novalidate="">
 <div class="field" hidden="" id="nameField"><label>Nombre completo</label><input autocomplete="name" id="fullName" maxlength="80" placeholder="Nombre del responsable"/></div>
 <div class="field" hidden="" id="companyField"><label>Empresa o marca</label><input id="companyName" maxlength="100" placeholder="Nombre comercial"/></div>
+<div class="field" hidden id="businessCountryField"><label for="businessCountry">País de registro de la cuenta</label><select id="businessCountry"><option value="">Selecciona tu país</option></select><small id="businessCurrencyHint" aria-live="polite">El país de registro determina la moneda del presupuesto.</small></div>
 <div class="field tf-ads-profile-photo-field" hidden="" id="profilePhotoField">
 <label for="profilePhotoInput">Foto de perfil de usuario o empresa <span class="tf-ads-photo-required">(obligatoria)</span></label>
 <div class="tf-ads-profile-photo-picker">
@@ -2529,7 +2534,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <div class="tf-ads-summary-grid" id="tfAdsSummaryCards" role="group" aria-label="Cinco indicadores del resumen">
 <button class="tf-ads-summary-card" data-tf-summary-card="active" type="button" aria-haspopup="dialog" aria-controls="tfAdsSummaryDetail" aria-expanded="false"><span class="tf-v8-card-title">Campañas activas</span><strong class="tf-v8-card-number" id="tfSummaryActive">0</strong><span class="tf-v8-card-hint">Ver campañas e información <span aria-hidden="true">›</span></span></button>
 <button class="tf-ads-summary-card" data-tf-summary-card="daily" type="button" aria-haspopup="dialog" aria-controls="tfAdsSummaryDetail" aria-expanded="false"><span class="tf-v8-card-title">Presupuesto diario</span><strong class="tf-v8-card-number" id="tfSummaryDaily">0 campañas</strong><span class="tf-v8-card-hint">Presupuesto individual y formatos <span aria-hidden="true">›</span></span></button>
-<button class="tf-ads-summary-card" data-tf-summary-card="total" type="button" aria-haspopup="dialog" aria-controls="tfAdsSummaryDetail" aria-expanded="false"><span class="tf-v8-card-title">Presupuesto final</span><strong class="tf-v8-card-number" id="tfSummaryTotal">Q0.00</strong><span class="tf-v8-card-hint">Suma de presupuestos diarios <span aria-hidden="true">›</span></span></button>
+<button class="tf-ads-summary-card" data-tf-summary-card="total" type="button" aria-haspopup="dialog" aria-controls="tfAdsSummaryDetail" aria-expanded="false"><span class="tf-v8-card-title">Total diario</span><strong class="tf-v8-card-number" id="tfSummaryTotal">Q0.00</strong><span class="tf-v8-card-hint">Suma de presupuestos diarios <span aria-hidden="true">›</span></span></button>
 <button class="tf-ads-summary-card" data-tf-summary-card="impressions" type="button" aria-haspopup="dialog" aria-controls="tfAdsSummaryDetail" aria-expanded="false"><span class="tf-v8-card-title">Impresiones</span><strong class="tf-v8-card-number" id="tfSummaryImpressions">—</strong><span class="tf-v8-card-hint">Por anuncio · últimos 30 días <span aria-hidden="true">›</span></span></button>
 <button class="tf-ads-summary-card" data-tf-summary-card="clicks" type="button" aria-haspopup="dialog" aria-controls="tfAdsSummaryDetail" aria-expanded="false"><span class="tf-v8-card-title">Clics en anuncios</span><strong class="tf-v8-card-number" id="tfSummaryClicks">—</strong><span class="tf-v8-card-hint">Por campaña, anuncio y edad <span aria-hidden="true">›</span></span></button>
 </div>
@@ -2538,7 +2543,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 </section>
 <section class="view ads-manager-view" id="campaignsView">
 <div class="manager-titlebar">
-<div class="manager-title-left"><div class="manager-app-icon">TF</div><div><span class="eyebrow">Administrador de anuncios</span><h2>TaskFlow ADS Manager</h2><div class="account-context"><span class="context-dot"></span><span id="managerAccountLabel">Cuenta publicitaria activa</span><b>·</b><span>GTQ</span></div></div></div>
+<div class="manager-title-left"><div class="manager-app-icon">TF</div><div><span class="eyebrow">Administrador de anuncios</span><h2>TaskFlow ADS Manager</h2><div class="account-context"><span class="context-dot"></span><span id="managerAccountLabel">Cuenta publicitaria activa</span><b>·</b><span data-budget-currency>GTQ</span></div></div></div>
 <div class="manager-title-actions"><span class="manager-scope">Todas las campañas</span><button class="icon-btn manager-icon" id="managerRefresh" title="Actualizar" type="button"><svg class="tf-icon" aria-hidden="true"><use href="#i-refresh"></use></svg></button></div>
 </div>
 <div class="manager-summary-strip"><div><span>Campañas</span><b id="stripCampaigns">0</b></div><div><span>Entrega habilitada</span><b id="stripActive">0</b></div><div><span>Presupuesto diario</span><b id="stripBudget">Q0.00</b></div><div><span>Activación solicitada</span><b id="stripPublished">0</b></div></div>
@@ -2597,8 +2602,8 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 </section>
 <section class="wizard-page" data-page="3">
 <div class="section-title"><span class="eyebrow">Control de gasto</span><h3>Presupuesto y calendario</h3></div>
-<div class="formgrid"><div class="field"><label>Tipo de presupuesto</label><select id="budgetType"><option value="daily">Diario</option><option value="total">Total</option></select></div><div class="field"><label>Presupuesto (GTQ)</label><input id="budgetAmount" min="1" step="0.01" type="number" value="10"/><small class="tf-goal-hint">Presupuesto editable desde Q1; el valor inicial de Q10 es solo una sugerencia, no una tarifa fija por impresión. El saldo se factura con las reglas existentes y se auditan las impresiones confirmadas.</small></div><div class="field"><label>Fecha de inicio</label><input id="startDate" type="date"/></div><div class="field"><label>Fecha de finalización</label><input id="endDate" type="date"/></div></div>
-<div class="field tf-impression-request" id="tfBudgetImpressions"><label for="tfImpressionEstimate">Impresiones según tu presupuesto</label><output id="tfImpressionEstimate" aria-live="polite" class="tf-quote-value">—</output><input id="requestedImpressions" type="hidden" value="0"/><small id="tfImpressionQuoteDetail" class="tf-goal-hint"></small><small class="tf-goal-hint">Referencia de cálculo: Q0.05 por impresión (20 por Q1). No es una cantidad contratada hasta verificar capacidad y autorizar el cupo. Solo se cuentan impresiones confirmadas. Las metas autorizadas no entregadas se compensan al saldo ADS según las reglas vigentes.</small></div>
+<div class="formgrid"><div class="field"><label>Tipo de presupuesto</label><select id="budgetType"><option value="daily">Diario</option><option value="total">Total</option></select></div><div class="field"><label>Presupuesto (<span data-budget-currency>GTQ</span>)</label><input id="budgetAmount" min="1" step="0.01" type="number" value="10"/><small class="tf-goal-hint"><span data-budget-currency>GTQ</span> 10 es el importe inicial sugerido. La distribución es gratuita hasta nuevo aviso. El presupuesto orienta la rotación.</small></div><div class="field"><label>Fecha de inicio</label><input id="startDate" type="date"/></div><div class="field"><label>Fecha de finalización</label><input id="endDate" type="date"/></div></div>
+<div class="field tf-impression-request" id="tfBudgetImpressions"><label for="tfImpressionEstimate">Impresiones según tu presupuesto</label><output id="tfImpressionEstimate" aria-live="polite" class="tf-quote-value">—</output><input id="requestedImpressions" type="hidden" value="0"/><small id="tfImpressionQuoteDetail" class="tf-goal-hint"></small><small class="tf-goal-hint">Referencia de distribución de 20 impresiones por cada <span data-budget-currency>GTQ</span> 1. No es una cantidad contratada hasta verificar capacidad y autorizar el cupo. Solo se cuentan impresiones confirmadas. Las metas autorizadas no entregadas se compensan al saldo ADS según las reglas vigentes.</small></div>
 <div class="tf-ads-delivery-controls" aria-label="Estrategia de entrega"><div class="section-title"><span class="eyebrow">Entrega de anuncios</span><h3>Estrategia y frecuencia</h3></div><div class="formgrid"><div class="field"><label for="deliveryStrategy">Estrategia de entrega</label><select id="deliveryStrategy"><option value="balanced">Equilibrada (recomendada)</option><option value="reach">Maximizar oportunidades</option><option value="steady">Reducir repeticiones</option></select><small class="tf-goal-hint">La estrategia ajusta cómo se distribuyen oportunidades disponibles. No representa una puja ni garantiza conversiones.</small></div><div class="field"><label for="frequencyCap">Frecuencia máxima por campaña y sesión</label><select id="frequencyCap"><option value="1">1 selección por día</option><option value="2">2 selecciones por día</option><option value="3" selected>3 selecciones por día</option></select><small class="tf-goal-hint">Se aplica por sesión identificada y día. Una selección no equivale necesariamente a una impresión.</small></div></div></div>
 <div class="field tf-ads-ab-test-field"><label for="abTest"><input id="abTest" type="checkbox"> Prueba A/B de creativos</label><small class="tf-goal-hint">Distribuye las sesiones entre variantes para comparar impresiones, clics y CTR. Requiere dos o más anuncios del mismo formato; no garantiza conversiones.</small></div>
 <div class="budget-distribution-block">
@@ -3070,6 +3075,21 @@ function readCampaignInterests(){
 }
 const GEO_INVENTORY_URL='https://vgjpzvkfzahziwzwwkbx.supabase.co/functions/v1/taskflow-ads-delivery/geo/available';
 let tfGeoAreas=[],tfGeoLoaded=false,tfGeoLoading=null,tfGeoLoadingUid='',tfGeoLastAt=0,tfGeoEventsBound=false,tfGeoPreferred=null,tfGeoUid='';
+function countryCurrency(country){
+ const region=String(country||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+ return ['GT','GUATEMALA'].includes(region)?'GTQ':['MX','MEXICO'].includes(region)?'MXN':'USD';
+}
+function prepareBusinessCountries(){
+ const field=$('businessCountry');
+ if(field.options.length>1)return;
+ const countries=TF_ADS_COUNTRY_CODES.map(code=>[tfGeoLabel(code),code]).sort((a,b)=>a[0].localeCompare(b[0],'es'));
+ for(const [name,code] of countries)field.add(new Option(name+' · '+countryCurrency(code),code));
+ field.onchange=()=>{$('businessCurrencyHint').textContent=field.value?'Presupuestos en '+countryCurrency(field.value)+' según el país de registro.':'Selecciona tu país.'};
+}
+function budgetCurrency(){return currentUser?.budgetCurrency||'GTQ'}
+function paintBudgetCurrency(){
+ for(const node of document.querySelectorAll('[data-budget-currency]'))node.textContent=budgetCurrency();
+}
 function tfGeoLabel(code){
  try{return new Intl.DisplayNames(['es'],{type:'region'}).of(code)||code}catch(_){return code}
 }
@@ -3200,7 +3220,7 @@ let tfAdsAuthCheck=null;
 let authScreenInitialized=false;
 let fbApp=null,fbAuth=null,fbDb=null,fbStorage=null,currentUser=null,campaigns=[],step=1,objective='awareness',editingId=null,pendingMedia=null,existingMediaMeta=null,currentPreviewUrl=null,managerLevel='campaigns',selectedCampaignIds=new Set(),adDrafts=[],currentAdDraftId=null,isAdsAdmin=false,authReady=false;
 const placementSpecs={banner:{label:'Banner',width:1200,height:180,hdWidth:2400,hdHeight:360,accept:'image/jpeg,image/png,image/webp,image/gif',formats:'JPG · PNG · WEBP · GIF',specFormat:'Imagen / GIF',duration:'No aplica',frame:'banner'},entry:{label:'Anuncio de ingreso',width:1080,height:1920,hdWidth:2160,hdHeight:3840,accept:'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm',formats:'JPG · PNG · WEBP · GIF · MP4 · WEBM',specFormat:'Imagen / GIF / Video',duration:'Video: 10 s – 3 min',frame:'vertical'},interaction:{label:'Por interacción',width:1080,height:1920,hdWidth:2160,hdHeight:3840,accept:'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm',formats:'JPG · PNG · WEBP · GIF · MP4 · WEBM',specFormat:'Imagen / GIF / Video',duration:'Video: 10 s – 3 min',frame:'vertical'}};
-function clean(v){return String(v==null?'':v).trim()}function money(v){return new Intl.NumberFormat('es-GT',{style:'currency',currency:'GTQ'}).format(Number(v)||0)}function escapeHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function now(){return new Date().toISOString()}function makeId(){return 'cmp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,9)}function toast(msg){const e=$('toast');e.textContent=msg;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),2300)}function msg(text,type=''){
+function clean(v){return String(v==null?'':v).trim()}function money(v){return new Intl.NumberFormat('es-GT',{style:'currency',currency:budgetCurrency(),currencyDisplay:'code'}).format(Number(v)||0)}function escapeHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function now(){return new Date().toISOString()}function makeId(){return 'cmp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,9)}function toast(msg){const e=$('toast');e.textContent=msg;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),2300)}function msg(text,type=''){
  const e=$('campaignMessage'),panel=$('campaignProgressPanel'),bar=$('campaignProgress');
  const value=String(text||'');
  e.textContent=value;e.className='form-message'+(type?' '+type:'');
@@ -3493,7 +3513,7 @@ async function saveCommercialPhoto(uid,data,createFields=null){
  const ref=businessRef(uid),existing=await getBusiness(uid);
  if(fbAuth?.currentUser?.uid!==uid)throw Error('La sesión cambió.');
  const fields={profilePhotoData:data};
- if(!existing)Object.assign(fields,createFields||{ownerUid:uid,ownerName:user.displayName||user.email||'Usuario',ownerEmail:user.email||'',businessName:currentUser?.company||'Cuenta comercial',country:'GT',accountStatus:'active'});
+ if(!existing)Object.assign(fields,createFields||{ownerUid:uid,ownerName:user.displayName||user.email||'Usuario',ownerEmail:user.email||'',businessName:currentUser?.company||'Cuenta comercial',country:currentUser?.registrationCountry||'GT',accountStatus:'active'});
  const payload={...fields,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
  if(!existing)payload.createdAt=firebase.firestore.FieldValue.serverTimestamp();
  let writeError;
@@ -3564,7 +3584,7 @@ async function updateSidebarProfilePhoto(file){
  finally{profilePhotoBusy=false;button.disabled=false;button.removeAttribute('aria-busy');button.title='Actualizar foto de perfil';input.value=''}
 }
 
-function setAuthMode(mode){resetPasswordVisibility();const reg=mode==='register';$('loginTab').classList.toggle('active',!reg);$('registerTab').classList.toggle('active',reg);$('loginTab').setAttribute('aria-selected',String(!reg));$('registerTab').setAttribute('aria-selected',String(reg));$('nameField').hidden=!reg;$('companyField').hidden=!reg;$('profilePhotoField').hidden=!reg;$('profilePhotoInput').required=reg;$('confirmField').hidden=!reg;if(!reg){$('profilePhotoInput').value='';clearPhotoPreview()}$('authSubmit').textContent=reg?'Crear cuenta':'Iniciar sesión';$('authForm').dataset.mode=reg?'register':'login';$('password').autocomplete=reg?'new-password':'current-password';window.TaskFlowGooey?.go(reg?1:0);authMsg('')}
+function setAuthMode(mode){resetPasswordVisibility();const reg=mode==='register';$('loginTab').classList.toggle('active',!reg);$('registerTab').classList.toggle('active',reg);$('loginTab').setAttribute('aria-selected',String(!reg));$('registerTab').setAttribute('aria-selected',String(reg));$('nameField').hidden=!reg;$('companyField').hidden=!reg;$('businessCountryField').hidden=!reg;$('businessCountry').required=reg;if(reg)prepareBusinessCountries();$('profilePhotoField').hidden=!reg;$('profilePhotoInput').required=reg;$('confirmField').hidden=!reg;if(!reg){$('profilePhotoInput').value='';clearPhotoPreview()}$('authSubmit').textContent=reg?'Crear cuenta':'Iniciar sesión';$('authForm').dataset.mode=reg?'register':'login';$('password').autocomplete=reg?'new-password':'current-password';window.TaskFlowGooey?.go(reg?1:0);authMsg('')}
 function friendlyAuthError(err){const c=String(err&&err.code||'');const map={'auth/email-already-in-use':'Ese correo ya está registrado.','auth/invalid-email':'El correo electrónico no es válido.','auth/weak-password':'La contraseña debe tener al menos 8 caracteres.','auth/invalid-credential':'Correo o contraseña incorrectos.','auth/user-not-found':'No existe una cuenta con ese correo.','auth/wrong-password':'Correo o contraseña incorrectos.','auth/too-many-requests':'Demasiados intentos. Intenta nuevamente más tarde.','auth/network-request-failed':'No hay conexión con el servicio de cuentas.','auth/unauthorized-domain':'Este dominio todavía no está autorizado para iniciar sesión.','auth/user-disabled':'Esta cuenta está deshabilitada. Contacta con el administrador.','auth/operation-not-allowed':'El acceso con correo y contraseña no está habilitado en Firebase.','auth/web-storage-unsupported':'El navegador impide guardar la sesión. Comprueba la privacidad y el almacenamiento del navegador.','auth/internal-error':'El servicio de inicio de sesión devolvió un error interno.'};return map[c]||'No fue posible completar el acceso.'}
 function ensureSessionReady(user){
  // Un único chequeo por usuario; permite reintentar si Firebase ya conservaba la sesión.
@@ -3583,9 +3603,11 @@ function ensureSessionReady(user){
   const email=clean($('email').value).toLowerCase(),pass=$('password').value||'';
   if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){authMsg('Ingresa un correo válido.','error');return}
   if(pass.length<8){authMsg('La contraseña debe tener al menos 8 caracteres.','error');return}
-  let name='',company='',profilePhotoFile=null,preparedProfilePhoto='';
+  let name='',company='',registrationCountry='',profilePhotoFile=null,preparedProfilePhoto='';
   if(mode==='register'){
    name=clean($('fullName').value);company=clean($('companyName').value);
+   registrationCountry=$('businessCountry').value;
+   if(!TF_ADS_COUNTRY_CODES.includes(registrationCountry)){authMsg('Selecciona el país de registro.','error');return}
    if(!name||!company){authMsg('Completa el nombre y la empresa.','error');return}
    profilePhotoFile=$('profilePhotoInput').files?.[0]||null;
    try{preparedProfilePhoto=await optimizeProfilePhoto(profilePhotoFile)}catch(err){authMsg(err.message,'error');return}
@@ -3599,7 +3621,7 @@ function ensureSessionReady(user){
    if(mode==='register'){
     const cred=await fbAuth.createUserWithEmailAndPassword(email,pass);
     created=true;createdAccount=cred.user;
-    await saveCommercialPhoto(cred.user.uid,preparedProfilePhoto,{ownerUid:cred.user.uid,ownerName:name,ownerEmail:email,businessName:company,country:'GT',accountStatus:'active'});
+    await saveCommercialPhoto(cred.user.uid,preparedProfilePhoto,{ownerUid:cred.user.uid,ownerName:name,ownerEmail:email,businessName:company,country:registrationCountry,accountStatus:'active'});
     commercialSaved=true;
     try{await withDeadline(cred.user.updateProfile({displayName:name}),8000,'Nombre de cuenta pendiente.')}catch(e){console.warn('Nombre de autenticación pendiente:',e?.message)}
     
@@ -3732,6 +3754,9 @@ function readBillingState(campaignId){return tfAdBillingByCampaign.get(String(ca
 function applyCommercialResponse(data,ownerId){
  let deliveryChanged=false;
  if(!ownerId||currentUser?.id!==ownerId||fbAuth?.currentUser?.uid!==ownerId)return;
+ if(['GTQ','MXN','USD'].includes(data?.budgetCurrency)&&currentUser.budgetCurrency!==data.budgetCurrency){
+  currentUser.budgetCurrency=data.budgetCurrency;paintBudgetCurrency();deliveryChanged=true;
+ }
  if(['empty','possible','unknown'].includes(data?.interestInventory)&&tfAdsInterestInventory!==data.interestInventory){tfAdsInterestInventory=data.interestInventory;deliveryChanged=true;refreshInterestAvailability()}
  // /sync solo devuelve la campaña modificada. Solo un inventario completo
  // permite retirar del resumen permisos ausentes de la última respuesta.
@@ -3756,7 +3781,7 @@ function applyCommercialResponse(data,ownerId){
    tfAdBillingByCampaign.set(id,next);
   }
  }
- if(data?.trial?.campaign_id){
+ if(data?.trial?.campaign_id&&tfAdBillingByCampaign.get(String(data.trial.campaign_id))?.state==='trial'){
   const id=String(data.trial.campaign_id);
   const prev=tfAdBillingByCampaign.get(id)||{};
   tfAdBillingByCampaign.set(id,{...prev,expiresAt:data.trial.expires_at||prev.expiresAt||null});
@@ -4125,7 +4150,8 @@ async function handleAuthState(user){
  if(!isCurrent())return;
  if(business?.accountStatus==='suspended'){authMsg('Esta cuenta comercial está suspendida.','error');await fbAuth.signOut();return}
  isAdsAdmin=admin;
- currentUser={id:user.uid,uid:user.uid,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',profilePhotoData:safeProfilePhotoData(business?.profilePhotoData),photoStoragePath:business?.photoStoragePath||''};
+ currentUser={id:user.uid,uid:user.uid,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',registrationCountry:business?.country||'ZZ',budgetCurrency:countryCurrency(business?.country),email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',profilePhotoData:safeProfilePhotoData(business?.profilePhotoData),photoStoragePath:business?.photoStoragePath||''};
+ paintBudgetCurrency();
  syncCommercialAccount();
  enterApp();
  if(isAdsAdmin){startAutoApprovalLoop();void autoApproveQueuedCampaigns(true);void loadAdminReview();void recoverAdministrativeDelivery()}
@@ -4176,13 +4202,13 @@ function campaignDeliveryState(c,commercial,day,interestInventory='unknown'){
  if(c.start&&c.start>day)return 'Programada · inicia '+c.start;
  if(c.end&&c.end<day)return 'Finalizada · sin entrega';
  if(commercial?.state==='insufficient_balance')return 'Sin saldo · entrega suspendida';
- if(commercial?.state==='rate_unconfigured')return 'Entrega bloqueada · falta conversión GTQ/USD';
+ if(commercial?.state==='rate_unconfigured')return 'Actualizando autorización de entrega';
  if(commercial?.state==='balance_required')return 'Autorización de saldo pendiente · sin entrega';
  if(commercial?.state==='trial'&&commercial.expiresAt&&Date.parse(commercial.expiresAt)<=Date.now())return 'Prueba gratuita finalizada · verificar saldo';
  if(commercial?.eligible===true){
   const warning=interestDeliveryWarning(c.interestTopics,interestInventory);
   if(warning)return 'Activa · '+warning;
-  return 'Activa · entrega habilitada'+(commercial.state==='trial'?' (prueba gratuita)':'');
+  return 'Activa · entrega habilitada'+(commercial.state==='complimentary'?' sin cobros':commercial.state==='trial'?' (prueba gratuita)':'');
  }
  if(commercial?.eligible===false)return 'Entrega bloqueada por el servidor';
  return 'Aprobada · confirmando entrega del servidor';
@@ -4191,11 +4217,11 @@ function deliveryLaunchResult(c,commercial){
  if(c.status!=='active')return {ready:false,message:'Campaña pausada o en borrador; sin entrega.'};
  if(c.approvalStatus!=='approved')return {ready:false,message:c.approvalStatus==='rejected'?'Campaña rechazada; sin entrega.':'Campaña guardada; validación pendiente. Todavía no se muestra en TaskFlow.'};
  if(!commercial)return {ready:false,message:'Campaña aprobada; el servidor aún no confirma la entrega.'};
- if(commercial.state==='rate_unconfigured')return {ready:false,message:'Entrega bloqueada: falta configurar la conversión GTQ/USD del sistema.'};
+ if(commercial.state==='rate_unconfigured')return {ready:false,message:'Campaña registrada. Pendiente de confirmación de entrega.'};
  if(commercial.state==='insufficient_balance'||commercial.state==='balance_required')return {ready:false,message:'Entrega bloqueada: saldo publicitario insuficiente o pendiente de autorización.'};
  if(commercial.state==='trial'&&commercial.expiresAt&&Date.parse(commercial.expiresAt)<=Date.now())return {ready:false,message:'Entrega bloqueada: prueba gratuita finalizada. Verifica el saldo.'};
  if(commercial.eligible!==true)return {ready:false,message:'Entrega bloqueada: el servidor no autorizó esta campaña. Revisa las fechas y la autorización comercial.'};
- return {ready:true,message:'ADS autorizado para distribuirse en TaskFlow a usuarios elegibles.'};
+ return {ready:true,message:commercial.state==='complimentary'?'Anuncio habilitado en TaskFlow sin cobros hasta nuevo aviso.':'ADS autorizado para distribuirse en TaskFlow a usuarios elegibles.'};
 }
 async function confirmLaunchDelivery(c){
  if(c.status!=='active'||c.approvalStatus!=='approved')return deliveryLaunchResult(c,null);
@@ -4247,10 +4273,10 @@ function fitSummaryMetricValues(){
    const raw=Number(full.replace(/,/g,'').replace(/[^\d.eE+-]/g,''));
    if(Number.isFinite(raw)){
     const currency=id.toLowerCase().includes('budget');
-    el.textContent=(currency?'GTQ ':'')+formatter.format(raw);
+    el.textContent=(currency?budgetCurrency()+' ':'')+formatter.format(raw);
     el.style.fontSize=base+'px';
     for(let f=base;f>11&&!fits();f--)el.style.fontSize=(f-1)+'px';
-    if(!fits()){el.textContent=(currency?'GTQ ':'')+raw.toExponential(1);el.style.fontSize='11px'}
+    if(!fits()){el.textContent=(currency?budgetCurrency()+' ':'')+raw.toExponential(1);el.style.fontSize='11px'}
    }
   }
   el.title=full;
@@ -4365,7 +4391,7 @@ function exportCampaignsCSV(){
   const guarded=/^[\s]*[=+\-@\t\r]/.test(text)?"'"+text:text;
   return '"'+guarded.replace(/"/g,'""')+'"';
  };
- const header=['ID','Campaña','Entrega','Aprobación','Formato','País','Departamento','Municipio','Presupuesto GTQ','Tipo presupuesto','Distribución','Anuncios','Inicio','Fin','Actualización'];
+ const header=['ID','Campaña','Entrega','Aprobación','Formato','País','Departamento','Municipio','Presupuesto '+budgetCurrency(),'Tipo presupuesto','Distribución','Anuncios','Inicio','Fin','Actualización'];
  const rows=list.map(c=>[
   c.id,c.name,statusLabel(c.status),approvalLabel(c.approvalStatus),
   campaignFormatLabel(c),c.country,c.region,c.city,Number(c.budget||0),
@@ -4439,7 +4465,7 @@ function renderModule(name){const root=$('moduleContent');if(!root)return;
    root.innerHTML='<div class="module-kpis"><article class="module-card"><span>Campañas activas</span><strong>'+active.length+'</strong><small>En circulación</small></article><article class="module-card"><span>Borradores</span><strong>'+draft.length+'</strong><small>Pendientes de activación</small></article><article class="module-card"><span>Pausadas</span><strong>'+paused.length+'</strong><small>Detenidas temporalmente</small></article><article class="module-card"><span>Presupuesto diario activo</span><strong>'+escapeHtml(money(daily))+'</strong><small>Configuración actual</small></article></div><div class="tf-report-chart">'+objectiveChartMarkup('count')+objectiveChartMarkup('budget')+'</div><div class="module-grid"><div class="module-list"><div class="module-list-head"><b>Estado de campañas</b><span>Resumen operativo</span></div>'+(rows||'<div class="empty">Aún no hay campañas para analizar.</div>')+'</div>'+moduleEmpty('Métricas de entrega','Impresiones, clics, alcance, CTR y conversiones aparecerán cuando el motor de entrega publicitaria de TaskFlow esté conectado al administrador.')+'</div>';
  }else if(name==='billing'){
    const withBudget=campaigns.filter(c=>Number(c.budget)>0);
-   const cards='<div class="module-kpis"><article class="module-card"><span>Presupuesto configurado</span><strong>'+escapeHtml(money(configured))+'</strong><small>Suma de valores definidos</small></article><article class="module-card"><span>Presupuesto diario activo</span><strong>'+escapeHtml(money(daily))+'</strong><small>No equivale a gasto facturado</small></article><article class="module-card"><span>Campañas con presupuesto</span><strong>'+withBudget.length+'</strong><small>Campañas configuradas</small></article><article class="module-card"><span>Moneda</span><strong>GTQ</strong><small>Quetzales</small></article></div>';
+   const cards='<div class="module-kpis"><article class="module-card"><span>Presupuesto configurado</span><strong>'+escapeHtml(money(configured))+'</strong><small>Suma de valores definidos</small></article><article class="module-card"><span>Presupuesto diario activo</span><strong>'+escapeHtml(money(daily))+'</strong><small>No equivale a gasto facturado</small></article><article class="module-card"><span>Campañas con presupuesto</span><strong>'+withBudget.length+'</strong><small>Campañas configuradas</small></article><article class="module-card"><span>Moneda</span><strong>'+budgetCurrency()+'</strong><small>'+({GTQ:'Quetzales',USD:'Dólares estadounidenses',MXN:'Pesos mexicanos'})[budgetCurrency()]+'</small></article></div>';
    const rows=campaigns.map(c=>'<button type="button" class="module-row tf-budget-row" data-edit-budget="'+escapeHtml(c.id)+'" title="Modificar presupuesto de '+escapeHtml(c.name)+'"><span><b>'+escapeHtml(c.name)+'</b><span>'+escapeHtml(objectiveLabel(c.objective))+' · '+escapeHtml(c.budgetType==='daily'?'Presupuesto diario':'Presupuesto total')+'</span></span><small>'+escapeHtml(money(c.budget))+'</small><small>'+escapeHtml(statusLabel(c.status))+' · Editar</small></button>').join('');
    root.innerHTML=cards+'<div class="module-list"><div class="module-list-head"><b>Administrar presupuestos</b><span>Selecciona una campaña para editar su presupuesto</span></div>'+(rows||'<div class="empty">No hay presupuestos configurados.</div>')+'</div><p class="tf-budget-disclaimer">Estos importes son presupuestos configurados. No representan cobros, gastos procesados ni facturas emitidas.</p>';
  }else if(name==='settings'){
@@ -5320,7 +5346,7 @@ function validateStep(){
   if(conflict){msg(conflict,'error');return false}
  }
  if(step===3){
-   if(!Number.isFinite(Number($('budgetAmount').value))||Number($('budgetAmount').value)<1||Number($('budgetAmount').value)>10000000||Math.abs(Math.round(Number($('budgetAmount').value)*100)-Number($('budgetAmount').value)*100)>0.000001){msg('El presupuesto debe estar entre Q1 y Q10,000,000 con máximo dos decimales.','error');return false}
+   if(!Number.isFinite(Number($('budgetAmount').value))||Number($('budgetAmount').value)<1||Number($('budgetAmount').value)>10000000||Math.abs(Math.round(Number($('budgetAmount').value)*100)-Number($('budgetAmount').value)*100)>0.000001){msg('El presupuesto debe estar entre '+money(1)+' y '+money(10000000)+' con máximo dos decimales.','error');return false}
    if(!$('startDate').value){msg('Selecciona la fecha de inicio.','error');return false}
     if($('budgetType').value==='total'&&!$('endDate').value){msg('El presupuesto total requiere fecha de finalización.','error');return false}
     if(!['balanced','reach','steady'].includes($('deliveryStrategy').value)||![1,2,3].includes(Number($('frequencyCap').value))){msg('Revisa la estrategia y la frecuencia de entrega.','error');return false}

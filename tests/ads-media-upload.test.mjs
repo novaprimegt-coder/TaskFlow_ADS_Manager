@@ -161,7 +161,7 @@ test("publicación aprobada no equivale a entrega autorizada",async()=>{
  let state={eligible:false,state:"rate_unconfigured"},synced=true;
  const ctx={currentUser:{id:"u1"},fbAuth:{currentUser:{uid:"u1"}},syncPrivateDelivery:async()=>synced,readBillingState:()=>state,Date};
  runInNewContext(functionSource("function deliveryLaunchResult(","function publicationState("),ctx);
- let r=await ctx.confirmLaunchDelivery(campaign);assert.equal(r.ready,false);assert.match(r.message,/conversión GTQ\/USD/);
+ let r=await ctx.confirmLaunchDelivery(campaign);assert.equal(r.ready,false);assert.match(r.message,/Pendiente de confirmación/);
  state={eligible:false,state:"insufficient_balance"};r=await ctx.confirmLaunchDelivery(campaign);assert.equal(r.ready,false);assert.match(r.message,/saldo/);
  state={eligible:true,state:"trial",expiresAt:"2000-01-01T00:00:00Z"};assert.equal((await ctx.confirmLaunchDelivery(campaign)).ready,false);
  state={eligible:true,state:"trial",expiresAt:"2099-01-01T00:00:00Z"};assert.equal((await ctx.confirmLaunchDelivery(campaign)).ready,true);
@@ -302,6 +302,18 @@ test("Resumen, presupuesto y anuncios habilitados excluyen bloqueos y conservan 
  assert.equal(context.activeList.length,1);assert.equal(context.activeList[0].id,"cmp_0");
  assert.equal(nodes.tfSummaryActive.textContent,"1");assert.match(nodes.tfSummaryTotal.textContent,/10,000\.00/);
  assert.equal(nodes.tfSummaryImpressions.textContent,"26");assert.equal(nodes.tfSummaryClicks.textContent,"13");
- assert.match(context.detail,/conversión GTQ\/USD/);assert.match(context.detail,/Archivo inaccesible/);
+ assert.match(context.detail,/Actualizando autorización/);assert.match(context.detail,/Archivo inaccesible/);
  assert.match(context.history,/Campaña 3/);assert.match(nodes.tfAdsOverviewAnalytics.innerHTML,/Video · Campaña 3/);
+});
+
+test("El alta usa GTQ, MXN o USD según el país de registro y confirma la entrega gratuita",()=>{
+ const ctx={};
+ runInNewContext(functionSource("function countryCurrency(","function prepareBusinessCountries(")+functionSource("function deliveryLaunchResult(","async function confirmLaunchDelivery("),ctx);
+ for(const [cc,code] of [["Guatemala","GTQ"],["GT","GTQ"],["México","MXN"],["MX","MXN"],["US","USD"],["ES","USD"]])assert.equal(ctx.countryCurrency(cc),code);
+ const c={status:"active",approvalStatus:"approved"},free={state:"complimentary",eligible:true};
+ assert.equal(ctx.deliveryLaunchResult(c,free).ready,true);
+ assert.match(ctx.deliveryLaunchResult(c,free).message,/sin cobros/);
+ assert.equal(ctx.deliveryLaunchResult(c,null).ready,false);
+ assert.equal(ctx.deliveryLaunchResult({...c,approvalStatus:"pending"},free).ready,false);
+ assert.equal(ctx.deliveryLaunchResult({...c,status:"paused"},free).ready,false);
 });

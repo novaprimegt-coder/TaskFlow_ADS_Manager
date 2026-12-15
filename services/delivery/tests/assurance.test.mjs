@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
+  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,budgetCurrency,accountCountry,verifiedHashes,budgetProgress,sample,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -100,7 +100,7 @@ test("Una sola pantalla reúne edad, lugar e intereses y elimina radios no dispo
  assert.match(interfaceHTML,/id="tfAdsLegacyRadius" hidden/);
  assert.doesNotMatch(interfaceHTML,/value="10" disabled>10 km · no disponible/);
  assert.match(interfaceHTML,/id="budgetAmount" min="1" step="0\.01" type="number" value="10"/);
- assert.match(interfaceHTML,/valor inicial de Q10 es solo una sugerencia/);
+ assert.match(interfaceHTML,/10 es el importe inicial sugerido/);
 });
 
 test("El presupuesto inicial real coincide con Q10 y las campañas antiguas conservan su importe",()=>{
@@ -371,7 +371,7 @@ test("Estado privado completo por propietario con 1,021 campañas y más de mil 
   let after="",size=0,ids,owner;
   return {select(){return this},eq(k,v){if(k==="owner_uid")owner=v;return this},
    in(k,v){ids=v;return this},order(){return this},limit(n){size=n;return this},gt(k,v){after=v;return this},
-   maybeSingle:async()=>({data:null}),then(resolve){
+   maybeSingle:async()=>({data:name==="taskflow_ads_advertiser_enrollment"?{registration_country:"GT"}:null}),then(resolve){
     if(name==="taskflow_ads_delivery_campaigns"){
      assert.equal(owner,"owner_test");pages++;
      resolve({data:rows.filter(c=>c.campaign_id>after).slice(0,size)});
@@ -432,4 +432,30 @@ test("El archivo con 403 cede el turno antes de reservar y un código ausente ta
  const run=()=>choose(new Request("https://example.test/choose",{method:"POST",headers:{Authorization:"Bearer qa"},body:JSON.stringify({placement:"banner",slot:"banner_one",sessionId:token,recentCreativeKeys:["cmp_one|ad_ok"]})}),db);
  assert.equal((await run()).adId,"ad_ok");assert.equal(probes,1);
  code="";assert.equal((await run()).campaignId,null);assert.deepEqual(reserved,["ad_ok"]);
+});
+
+test("El país registrado fija la moneda sin consultar la audiencia al cambiar de ubicación",async()=>{
+ const {budgetCurrency,accountCountry}=implementation();
+ for(const [country,code] of [["GT","GTQ"],["Guatemala","GTQ"],["MX","MXN"],["México","MXN"],["US","USD"],["AR","USD"],["ZZ","USD"]])assert.equal(budgetCurrency(country),code);
+ const db={from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:{registration_country:"MX"}})})};
+ assert.equal(await accountCountry(db,"test_owner","test"),"MX");
+});
+test("El presupuesto limita las impresiones gratuitas por día o por campaña completa",()=>{
+ const {deliveryOpen,budgetProgress}=implementation(),day="2026-12-14";
+ const row={is_eligible:true,billing_state:"complimentary",budget_type:"daily",budget_cents:200,counted_day:day,counted_daily:40,counted_total:45,start_date:"2026-11-15",end_date:"2027-01-01"};
+ assert.equal(budgetProgress(row,day).limit,40);
+ assert.equal(deliveryOpen(row,day),false);
+ assert.equal(deliveryOpen(row,"2026-12-15"),true);
+ assert.equal(deliveryOpen({...row,budget_type:"total"},"2026-12-15"),false);
+ for(const patch of [{goal_suspended:true},{is_eligible:false},{impression_goal:2,goal_delivered:2},{end_date:"2026-12-14"}])assert.equal(deliveryOpen({...row,...patch},"2026-12-15"),false);
+});
+test("La rotación distingue dos códigos que comparten el mismo archivo verificado",async()=>{
+ const {verifiedHashes,rotationRanks,orderedRotationCandidates}=implementation();
+ const id="6db2f786-c355-4730-9438-512fcf1c8888",content_sha256="a".repeat(64);
+ const db={from:()=>({select(){return this},eq(){return this},in:async()=>({data:[{id,content_sha256}]})})};
+ const hashes=await verifiedHashes(db,"owner",["ad_one","ad_two"].map(idAd=>({id:idAd,mediaMeta:{driveArchiveId:id}})));
+ assert.equal(hashes.ad_one,content_sha256);assert.equal(hashes.ad_two,content_sha256);
+ const pool=["one","two","three"].map(key=>({campaign_id:"cmp_"+key,creative_ids:["ad_"+key],placement:"entry",creative_hashes:hashes}));
+ const ranks=rotationRanks(["cmp_one|ad_one"],[],"entry");
+ assert.equal(orderedRotationCandidates(pool,"entry",ranks,new Set()).map(x=>x.id).join(","),"ad_three,ad_two,ad_one");
 });
