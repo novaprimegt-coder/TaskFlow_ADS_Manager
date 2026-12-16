@@ -34,32 +34,16 @@ jobs:
   billing-credit-sql:
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-    env:
-      PGHOST: 127.0.0.1
-      PGPORT: 5432
-      PGUSER: postgres
-      PGPASSWORD: postgres
-      PGDATABASE: postgres
     steps:
       - uses: actions/checkout@v4
       - name: Test no-charge-no-impression, shortfalls, no duplicates, RLS
         run: |
-          if ! command -v psql >/dev/null; then
+          # El clúster temporal se destruye automáticamente al terminar el trabajo.
+          if ! command -v pg_virtualenv >/dev/null || ! ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1; then
             sudo apt-get update -qq
-            sudo apt-get install -y -qq postgresql-client
+            sudo apt-get install -y -qq postgresql postgresql-client
           fi
+          pg_virtualenv bash -eu <<'PG_TESTS'
           psql -v ON_ERROR_STOP=1 -f services/delivery/tests/bootstrap.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/credits_v12.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/credits_v12.sql
@@ -67,3 +51,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f services/delivery/tests/assertions.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/multi_placement_v12_3.sql
           psql -v ON_ERROR_STOP=1 -f services/delivery/tests/multi-placement.sql
+
+          psql -v ON_ERROR_STOP=1 -f services/delivery/tests/promo-bootstrap.sql
+          psql -v ON_ERROR_STOP=1 -f services/delivery/supabase/migrations/20261216202143_promotional_credit.sql
+          psql -v ON_ERROR_STOP=1 -f services/delivery/tests/promo-credit.sql
+          PG_TESTS
