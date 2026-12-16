@@ -136,10 +136,51 @@ async function accountCountry(db,uid,token){
  if(profile?.ownerUid&&profile.ownerUid!==uid)throw Error("NO_ACCESS");
  const raw=String(profile?.country||"").trim().toUpperCase();
  const countryCode=/^[A-Z]{2}$/.test(raw)?raw:budgetCurrency(raw)==="MXN"?"MX":budgetCurrency(raw)==="GTQ"?"GT":"ZZ";
- if(!account)return countryCode;
+ if(!profile?.businessName?.trim()||profile.accountStatus==='suspended'||!raw)throw Error("NO_ACCESS");
+ if(!account){
+  const enrolled=await db.rpc("taskflow_ads_enroll_advertiser",{p_owner_uid:uid});
+  if(enrolled.error||!enrolled.data)throw Error("ACCOUNT_UNAVAILABLE");
+ }
  const result=await db.rpc("taskflow_ads_account_country",{p_uid:uid,p_country:countryCode});
  if(result.error||!result.data)throw Error("ACCOUNT_UNAVAILABLE");
  return result.data;
+}
+// Una cotización de referencia por día. La petición externa no contiene
+// identidad ni información de las campañas. Redondear una sola vez en SQL.
+async function creditQuote(db){
+ const {data:last}=await db.from("taskflow_ads_promo_accounts")
+  .select("gtq_per_usd,mxn_per_usd,quoted_at").not("quoted_at","is",null)
+  .order("quoted_at",{ascending:false}).limit(1).maybeSingle();
+ const age=Date.now()-Date.parse(last?.quoted_at);
+ if(age>=0&&age<86400000)return last;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500);
+ try{
+  const response=await fetch("https://open.er-api.com/v6/latest/USD",{signal:controller.signal,redirect:"error"});
+  if(!response.ok)throw Error("QUOTE_UNAVAILABLE");
+  const q=await response.json(),at=Number(q.time_last_update_unix)*1000;
+  if(q.result!=="success"||q.base_code!=="USD"||!Number.isFinite(at)||at>Date.now()+300000||at<Date.now()-259200000||
+    ![q.rates?.GTQ,q.rates?.MXN].every(n=>Number.isFinite(n)&&n>=1&&n<=100))throw Error("QUOTE_UNAVAILABLE");
+  return {gtq_per_usd:q.rates.GTQ,mxn_per_usd:q.rates.MXN,quoted_at:new Date(at).toISOString()};
+ }catch(e){
+  if(age>=0&&age<259200000)return last;
+  throw Error("QUOTE_UNAVAILABLE");
+ }finally{clearTimeout(timer)}
+}
+async function accountCredit(db,uid,token){
+ const fields="currency,initial_minor,balance_minor,quoted_at";
+ const {data:existing,error}=await db.from("taskflow_ads_promo_accounts").select(fields).eq("owner_uid",uid).maybeSingle();
+ if(error)throw Error("ACCOUNT_UNAVAILABLE");
+ let row=existing;
+ if(!row){
+  const code=await accountCountry(db,uid,token);
+  const quote=budgetCurrency(code)==="GTQ"?null:await creditQuote(db);
+  const grant=await db.rpc("taskflow_ads_welcome_credit",{p_uid:uid,p_gtq:quote?.gtq_per_usd??null,
+   p_mxn:quote?.mxn_per_usd??null,p_quote:quote?.quoted_at??null});
+  if(grant.error||!grant.data)throw Error("ACCOUNT_UNAVAILABLE");
+  row=Array.isArray(grant.data)?grant.data[0]:grant.data;
+ }
+ return {currency:row.currency,initialMinor:row.initial_minor,balanceMinor:row.balance_minor,
+  quotedAt:row.quoted_at,priceMinor:5};
 }
 // Solo se agrupan archivos cuyo contenido fue confirmado por el almacenamiento.
 async function verifiedHashes(db,ownerUid,ads,previous){
@@ -219,9 +260,7 @@ async function sync(req,db){
  };
  // Los datos de elegibilidad comercial se fijan exclusivamente en servidor.
  // La inscripción no depende de la fecha editable del perfil Firestore.
- const {data:enrolledAt,error:enrollError}=await db.rpc("taskflow_ads_enroll_advertiser",{p_owner_uid:ownerUid});
- if(enrollError||!enrolledAt)throw Error("SYNC_FAILED");
- await accountCountry(db,ownerUid,user.token);
+ await accountCredit(db,ownerUid,user.token);
  // Un código permanente por creativo, único en todo TaskFlow ADS.
  const {data:codes,error:codesError}=await db.rpc("taskflow_ads_assign_creative_codes",{
   p_campaign_id:id,p_creative_ids:[...ownIds].slice(0,12)
@@ -231,7 +270,7 @@ async function sync(req,db){
  const {error}=await ref.upsert({...record,is_eligible:false},{onConflict:"campaign_id"});
  if(error)throw Error("SYNC_FAILED");
  const {data:billing,error:billingError}=await db.rpc("taskflow_ads_bill_campaign",{
-  p_campaign_id:id,p_owner_uid:ownerUid,p_account_created_at:enrolledAt,
+  p_campaign_id:id,p_owner_uid:ownerUid,p_account_created_at:null,
   p_owner_enabled:active,p_is_approved:owner.approvalStatus==="approved"
  });
  if(billingError||!Array.isArray(billing)||billing.length!==1)throw Error("SYNC_FAILED");
@@ -617,7 +656,7 @@ function deliveryOpen(c,day){
   const checked=Date.parse(c.billing_last_checked_at);
   return Number.isFinite(checked)&&today(new Date(checked))===day;
  }
- return c.billing_state==="legacy"||c.billing_state==="complimentary";
+ return c.billing_state==="promotional"||c.billing_state==="legacy"||c.billing_state==="complimentary";
 }
 async function choose(req,db){
  const x=await body(req);
@@ -965,6 +1004,7 @@ async function ownerCampaignRows(db,uid,fields){
 }
 async function accountAdvertiserStatus(req,db){
  const user=await identity(req);
+ const credit=await accountCredit(db,user.uid,user.token);
  const rows=await ownerCampaignRows(db,user.uid,
   "campaign_id,billing_state,billing_trial_expires_at,is_eligible,billing_last_checked_at,goal_suspended,impression_goal,goal_delivered,start_date,end_date,budget_type,budget_cents,counted_day,counted_daily,counted_total");
  const day=today();
@@ -990,8 +1030,7 @@ async function accountAdvertiserStatus(req,db){
  const {data:grant,error:grantError}=await db.from("taskflow_ads_trial_grants")
   .select("campaign_id,created_at,expires_at").eq("owner_uid",user.uid).maybeSingle();
  if(grantError)throw Error("SELECT_FAILED");
- const countryCode=await accountCountry(db,user.uid,user.token);
- return {complete:true,campaigns,adCodes:codes,budgetCurrency:budgetCurrency(countryCode),trial:grant||null,interestInventory:await interestInventoryState(db)};
+ return {complete:true,campaigns,adCodes:codes,budgetCurrency:credit.currency,credit,trial:grant||null,interestInventory:await interestInventoryState(db)};
 }
 
 

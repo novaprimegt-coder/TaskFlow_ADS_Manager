@@ -104,7 +104,7 @@ function browser(app,expectedSrc=src){
    const response=await app.fetch(url,{headers:{Range:'bytes=0-1'}});assert.equal(response.status,206);
    return {width:1080,height:1920,duration:25};
   }};
- runInNewContext(client+html.slice(html.indexOf('const confirmedDeliveryCopies='),html.indexOf('function mediaKey(')),context);
+ runInNewContext(client+html.slice(html.indexOf('const confirmedArchiveCopies='),html.indexOf('function mediaKey(')),context);
  return context;
 }
 const draft=()=>({id:adId,placement:'interaction',pendingMediaLocal:true,_blob:file,mediaMeta:{...media,kind:'video',width:1080,height:1920,duration:25}});
@@ -172,4 +172,34 @@ test('An expired Firebase session refreshes once, with the same receipt',async()
  const value=await browser(app).window.TaskFlowAdsDriveMedia.preview(src,access,media);
  assert.ok(value.startsWith(src+'?exp='));
  assert.deepEqual(auth,['Bearer expired','Bearer owner']);
+});
+
+test('Drive primero aun con las otras dos rutas disponibles, en imagen, GIF y video',async()=>{
+ for(const mime of ['image/png','image/gif','video/mp4']){
+  const ctx=browser(service()),ad=draft(),steps=[];
+  ctx.fbStorage=true;ctx.placementSpecs.interaction.accept+=',image/png';
+  ad._blob=new Blob(['abcdef'],{type:mime});
+  ad.mediaMeta={...ad.mediaMeta,kind:mime==='video/mp4'?'video':'image',mime};
+  ctx.window.TaskFlowAdsDriveArchive=async({progress})=>{steps.push('drive');progress(100);return {archiveId}};
+  ctx.window.TaskFlowAdsDriveMedia={url:()=>src,preview:async()=>{steps.push('preview');return src+'?signed'}};
+  ctx.storeMediaInFirebase=async()=>steps.push('firebase');
+  ctx.window.TaskFlowAdsFileUpload=async()=>steps.push('blob');
+  ctx.probeCreativeMedia=async url=>{assert.equal(url,src+'?signed');steps.push('read');return {width:1080,height:1920,duration:25}};
+  assert.equal(await ctx.uploadCreative(campaignId,ad,'interaction'),src);
+  assert.deepEqual(steps,['drive','preview','read']);
+ }
+});
+test('Blob solo se intenta tras fallar reproducción de Drive y almacenamiento de Firebase',async()=>{
+ const ctx=browser(service()),order=[],ad=draft();
+ ctx.window.TaskFlowAdsDriveArchive=async()=>{order.push('drive');return {archiveId}};
+ ctx.window.TaskFlowAdsDriveMedia={url:()=>src,preview:async()=>{order.push('preview');throw Object.assign(Error(),{status:404})}};
+ ctx.fbStorage=true;ctx.storeMediaInFirebase=async()=>{order.push('firebase');throw Error('offline')};
+ ctx.withDeadline=p=>p;ctx.SECURE_MEDIA_URL='https://example.test/upload';
+ ctx.window.TaskFlowAdsFileUpload=async()=>{order.push('blob');return {src:'https://example.test/file',storagePath:'blob:ads/media/owner/'+campaignId+'/'+adId+'/file'}};
+ ctx.probeCreativeMedia=async()=>({width:1080,height:1920,duration:25});
+ assert.equal(await ctx.uploadCreative(campaignId,ad,'interaction'),'https://example.test/file');
+ assert.deepEqual(order,['drive','preview','firebase','blob']);
+ ctx.window.TaskFlowAdsDriveMedia.preview=async()=>{throw Object.assign(Error(),{status:403})};
+ await assert.rejects(ctx.uploadCreative(campaignId,draft(),'interaction'),/autorizó/);
+ assert.deepEqual(order,['drive','preview','firebase','blob','drive']);
 });

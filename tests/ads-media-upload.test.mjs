@@ -138,7 +138,7 @@ test("Lanzar ADS activa sin un segundo clic y conserva las validaciones",()=>{
 test("reintento remoto y recuperación local sin publicar archivo anterior",async()=>{
  const spec={accept:"image/gif,video/mp4",width:1080,height:1920};
  let calls=0,uploaded=0;
- const ctx={Blob,placementSpecs:{entry:spec},validateGoalDestination:(_,dest)=>dest==="invalid"?"Destino inválido.":"",creativeFitsPlacement:(m,p)=>m?.width===1080&&p==="entry",creativeSizeAllowed:(w,h)=>w===1080&&h===1920,probeCreativeMedia:async()=>{if(++calls===1)throw Error("timeout");return {width:1080,height:1920}},uploadCreative:async(id,a)=>{uploaded++;a.pendingMediaLocal=false;a.src="https://example.test/new.gif";a._blob=null}};
+ const ctx={window:{TaskFlowAdsDriveMedia:{preferred:async(cid,a)=>a.src}},fbAuth:{},Blob,placementSpecs:{entry:spec},validateGoalDestination:(_,dest)=>dest==="invalid"?"Destino inválido.":"",creativeFitsPlacement:(m,p)=>m?.width===1080&&p==="entry",creativeSizeAllowed:(w,h)=>w===1080&&h===1920,probeCreativeMedia:async()=>{if(++calls===1)throw Error("timeout");return {width:1080,height:1920}},uploadCreative:async(id,a)=>{uploaded++;a.pendingMediaLocal=false;a.src="https://example.test/new.gif";a._blob=null}};
  runInNewContext(functionSource("async function confirmCreativeForLaunch(","async function prepareCreativeForActivation("),ctx);
  const ad={name:"Prueba",destination:"https://example.test/contacto",mediaMeta:{kind:"image",mime:"image/gif",width:1080,height:1920},src:"https://example.test/old.gif"};
  assert.equal(await ctx.confirmCreativeForLaunch("c",ad,"entry","leads"),true);assert.equal(calls,2);
@@ -185,22 +185,15 @@ test("todos los objetivos aceptan cualquier destino HTTPS sin limitar dominio ni
  }
 });
 
-test("carga paralela confirma ambos destinos y espera incluso si uno falla",async()=>{
- const ctx={Promise};runInNewContext(functionSource("function parallelMediaAllowed(","async function uploadCreative("),ctx);
- assert.equal(ctx.parallelMediaAllowed({size:1000},{saveData:true}),false);
- assert.equal(ctx.parallelMediaAllowed({size:1000},undefined),true);
- assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"3g",downlink:20}),false);
- assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"4g",downlink:12}),true);
- assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"4g",downlink:5}),true);
- assert.equal(ctx.parallelMediaAllowed({size:200000000},{effectiveType:"4g",downlink:4}),false);
- let finishArchive,finishDelivery,started=[];
- const pair=ctx.completeMediaCopies(()=>{started.push("archive");return new Promise(r=>finishArchive=r)},()=>{started.push("delivery");return new Promise(r=>finishDelivery=r)},true);
- await Promise.resolve();assert.deepEqual(started,["archive","delivery"]);
- let done=false;pair.then(()=>done=true);finishDelivery("delivery");await Promise.resolve();assert.equal(done,false);
- finishArchive("archive");const result=await pair;assert.equal(result.archive,"archive");assert.equal(result.uploaded,"delivery");
- let otherDone=false,release;const failure=ctx.completeMediaCopies(()=>Promise.reject(Error("drive")),()=>new Promise(r=>release=()=>{otherDone=true;r()}),true);
- await Promise.resolve();release();await assert.rejects(failure,/drive/);assert.equal(otherDone,true);
- started=[];await ctx.completeMediaCopies(async()=>{started.push("archive")},async()=>{started.push("delivery")},false);assert.deepEqual(started,["archive","delivery"]);
+test("sin recibo de Drive no se sube ninguna copia secundaria",async()=>{
+ const ctx={Promise};runInNewContext(functionSource("async function completeMediaCopies(","async function uploadCreative("),ctx);
+ let finishArchive,started=[];
+ const pair=ctx.completeMediaCopies(()=>{started.push("archive");return new Promise(r=>finishArchive=r)},async archive=>{started.push(archive.archiveId);return "delivery"});
+ await Promise.resolve();assert.deepEqual(started,["archive"]);
+ finishArchive({archiveId:'ok'});assert.equal((await pair).uploaded,'delivery');
+ await assert.rejects(ctx.completeMediaCopies(async()=>null,()=>started.push('oops')),/Drive/);
+ await assert.rejects(ctx.completeMediaCopies(async()=>{throw Error('drive')},()=>started.push('oops')),/drive/);
+ assert.deepEqual(started,['archive','ok']);
 });
 test("minimizar no cancela ni reinicia la carga y mantiene el propietario",()=>{
  const nodes=new Map();const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:"20 %",addEventListener(){},removeAttribute(){}});return nodes.get(id)};
@@ -221,6 +214,8 @@ test("Un original inaccesible solo admite una copia Full HD comprobada del mismo
   creativeSizeAllowed:(w,h)=>w===1080&&h===1920,
   fetch:async url=>Response.json({url:url.replace("/manifest/","/media/"),source:valid?ad.src:"otro",width:1080,height:1920,duration:20,bytes:4000000}),
   probeCreativeMedia:async src=>{if(src===ad.src)throw Error("403");return {width:1080,height:1920,duration:20}}};
+ ctx.window={};
+ runInNewContext(readFileSync(new URL('../ads-drive-archive-v1212.js',import.meta.url),'utf8'),ctx);
  runInNewContext(functionSource("async function verifyAdPlayback(","const mediaUnavailable"),ctx);
  assert.equal(await ctx.verifyAdPlayback("cmp_test",ad),true);
  valid=false;

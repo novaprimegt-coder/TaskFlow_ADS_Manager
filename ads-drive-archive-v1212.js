@@ -5,7 +5,7 @@
  // a safely idle page, never an editor, an upload, a login form or an error.
  (function watchRelease(){
   if(typeof document==='undefined'||!document.currentScript?.src)return;
-  const built=1226;
+  const built=1227;
   const page=Number(document.querySelector('meta[name="tf-ads-media-build"]')?.content||0);
   let touched=false,lastCheck=0,reloading=false;
   document.addEventListener('input',()=>{touched=true},{capture:true,once:true});
@@ -82,7 +82,41 @@
   url(campaignId,adId,id);
   return id;
  }
- window.TaskFlowAdsDriveMedia=Object.freeze({url,preview});
+ const isDrive=src=>typeof src==='string'&&src.startsWith(PREFIX);
+ const isBlob=src=>/^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\//i.test(src||'');
+ // El catálogo anterior conserva la URL de origen como identificador. La copia
+ // Full HD se lee de Drive solo si el manifiesto coincide con esa misma versión.
+ async function rendition(cid,ad,version='v1216'){
+  const duration=Number(ad.duration??ad.mediaMeta?.duration);
+  if(!['v1216','v1215'].includes(version)||!Number.isFinite(duration)||duration<9.95||
+    ![cid,ad.id].every(id=>/^[a-z0-9_-]{3,128}$/i.test(id||'')))return null;
+  const root=ENDPOINT.replace('media-drive-v1212','rendition-'+version),path='/'+cid+'/'+ad.id;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  try{
+   const r=await fetch(root+'/manifest'+path,{cache:'no-store',credentials:'omit',signal:controller.signal});
+   if(!r.ok)return null;
+   const copy=await r.json();
+   return copy.source===ad.src&&copy.url===root+'/media'+path&&copy.width===1080&&copy.height===1920&&
+    Number.isFinite(copy.duration)&&Math.abs(copy.duration-duration)<=.25&&Number.isSafeInteger(copy.bytes)&&copy.bytes>0&&
+    copy.bytes<=(version==='v1216'?12:8)*1024*1024?copy.url:null;
+  }catch(_){return null}finally{clearTimeout(timer)}
+ }
+ async function preferred(cid,ad,user){
+  const {src,mediaMeta:meta}=ad;
+  if(isDrive(src))return preview(src,user,meta);
+  if(meta?.driveArchiveId){
+   try{return await preview(url(cid,ad.id,meta.driveArchiveId),user,meta)}
+   catch(e){if([400,401,403,415].includes(e?.status)||e?.message==='ARCHIVE_MISMATCH')throw e}
+  }
+  if(isBlob(src)&&meta?.kind==='video'){
+   for(const version of ['v1216','v1215']){
+    const copy=await rendition(cid,ad,version);
+    if(copy)return copy;
+   }
+  }
+  return src;
+ }
+ window.TaskFlowAdsDriveMedia=Object.freeze({url,preview,preferred,isDrive,isBlob,rendition});
  async function archive({file,user,campaignId,adId,placement,signal,progress=()=>{}}){
   let saved=active.get(file);
   const scope=[user.uid,campaignId,adId,placement].join('|');

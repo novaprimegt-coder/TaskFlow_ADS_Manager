@@ -706,8 +706,8 @@ async function previewCreative(id,adId){
  const api=current,c=api?.campaigns.find(x=>x.id===id),a=c?.ads?.find(x=>x.id===adId);if(!a)return;
  let url=safe(a.src);
  const dest=safe(a.destination);
- if(url?.includes('/taskflow-ads-media-drive-v1212/play/')){
-  try{url=await window.TaskFlowAdsDriveMedia.preview(url,api.fbAuth.currentUser,a.mediaMeta)}
+ if(url){
+  try{url=safe(await window.TaskFlowAdsDriveMedia.preferred(id,a,api.fbAuth.currentUser))}
   catch(_){api.toast('No se pudo abrir la vista previa. El archivo se conserva.');return}
   if(api!==current||api.fbAuth.currentUser?.uid!==api.currentUser.id)return;
  }

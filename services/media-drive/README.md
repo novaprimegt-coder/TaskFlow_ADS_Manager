@@ -1,6 +1,6 @@
-# TaskFlow ADS — Google Drive storage adapter (V12.12 preparation)
+# TaskFlow ADS — Google Drive storage adapter
 
-Server-only foundation, not enabled in production. Existing Blob/Firebase files and delivery are unchanged.
+Drive stores the private original for every new image, GIF and video. Only the server holds Drive credentials.
 
 - GitHub Pages: interface and repository.
 - Supabase: current delivery, financial and audience data. Current Firestore catalog and synchronization remain intact until an explicit verified transition.
@@ -11,12 +11,11 @@ Configure DRIVE_CLIENT_ID, DRIVE_CLIENT_SECRET, DRIVE_REFRESH_TOKEN, DRIVE_FOLDE
 
 Adapter supports resumable sessions, 256 KiB alignment, chunks up to 8 MiB, 500 MiB limit, metadata/owner verification, private range reads. Session URLs are credentials and must be kept server-side.
 
-Before wiring to manager: implement authenticated server routes, per-owner storage and request quotas, bind resumable sessions to verified Firebase uid/campaign/creative/size, verify media bytes/duration/dimensions using current validation, persist verified Drive file IDs and metadata in Supabase with RLS, authorize owner previews or approved campaigns before serving, add bounded cache/edge delivery and expiration, preserve existing playback URLs until actual end-to-end upload/playback tests pass. A Drive folder is not a CDN. Never count a failed or unapproved creative as an impression. Do not publish this adapter as a public file proxy.
-
-Test: node --test services/media-drive/drive-client.test.mjs (mock Google responses; live authorization and uploads not tested).
+Test with `node --test services/media-drive/*.test.mjs`.
 
 ## Live authorization check (2026-12-10)
 The server renewed the owner's OAuth token successfully. The previous configured folder was not visible under drive.file; a private app-owned folder was created and verified. The adapter resolves only a unique folder with appProperties taskflowPurpose=adsMediaV1212 if the configured folder returns 404. No broader scope is requested. A real 68-byte PNG upload was completed, verified and read with a byte-range HTTP 206; returned bytes matched the source. The diagnostic asset alone was moved to Trash and the temporary diagnostic endpoint disabled. This is a storage transport test, not a production campaign or full-size media performance test. The current OAuth token was issued in Testing mode and expires after seven days; renew after publishing the OAuth app. No credentials or folder IDs are committed.
 
-## Manager integration candidate
-Originals are stored privately in Drive before confirming any new creative; the existing verified Blob/Firebase copies remain the playback delivery path, independent of Drive latency and token outages. Existing creatives are not migrated or modified. A dedicated service-only Supabase registry tracks uploads; Firebase signed identity and commercial profile are required. Chunks are capped at 4 MiB, with retries and status recovery, daily quota 1 GiB/12 uploads per advertiser, 3 GiB/100 uploads globally. The registry never returns a Google session URI or OAuth credentials. Google testing token expiration still requires owner renewal. Before launching: deploy additive registry and isolated Edge Function, verify authenticated upload/negative tests and live media transport; existing main remains unchanged.
+## Playback order
+
+Wait for the Drive receipt, then verify the same file through an expiring owner preview. Store the stable playback URL only. If playback fails, try Firebase once the Drive checks finish, then Vercel Blob only if both playback paths are unavailable. Missing authorization or a missing receipt preserves the draft for retry. Legacy campaigns keep their validated URLs and any verified Full HD renditions.

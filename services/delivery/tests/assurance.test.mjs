@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,budgetCurrency,accountCountry,verifiedHashes,budgetProgress,sample,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
+  "\n;globalThis.__qa={accountCredit,creditQuote,interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,budgetCurrency,accountCountry,verifiedHashes,budgetProgress,sample,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -341,11 +341,14 @@ test("Registro de dos anunciantes sin cruzar sus permisos ni afirmar entrega sin
  const {sync}=implementation({jwtVerify:async()=>({payload:{sub:actor}}),fetch:async url=>{
   const id=url.split("/").pop(),owned=url.includes("/users/");
   if(owned)assert.ok(url.includes("/users/"+actor+"/"));
+  if(url.endsWith('/business'))return Response.json(encode({ownerUid:actor,businessName:'Prueba',country:'GT'}).mapValue);
   const common={campaignId:id,status:"active",approvalStatus:"approved",placement:"entry",country:"ALL",ads:[{id:"ad_entry",placement:"entry"},{id:"ad_touch",placement:"interaction"}]};
   return Response.json(encode(owned?{...common,ownerUid:actor,budget:10000,budgetType:"daily"}:common).mapValue);
  }});
  const db={from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:null}),upsert:async item=>{saved.push(item);return {}}}),
   async rpc(name,args){
+   if(name==="taskflow_ads_account_country")return {data:'GT'};
+   if(name==="taskflow_ads_welcome_credit")return {data:{currency:'GTQ',initial_minor:500000,balance_minor:500000}};
    if(name==="taskflow_ads_enroll_advertiser")return {data:"2026-12-10"};
    if(name==="taskflow_ads_assign_creative_codes")return {data:[]};
    assert.equal(name,"taskflow_ads_bill_campaign");assert.equal(args.p_owner_uid,actor);
@@ -371,7 +374,7 @@ test("Estado privado completo por propietario con 1,021 campañas y más de mil 
   let after="",size=0,ids,owner;
   return {select(){return this},eq(k,v){if(k==="owner_uid")owner=v;return this},
    in(k,v){ids=v;return this},order(){return this},limit(n){size=n;return this},gt(k,v){after=v;return this},
-   maybeSingle:async()=>({data:name==="taskflow_ads_advertiser_enrollment"?{registration_country:"GT"}:null}),then(resolve){
+   maybeSingle:async()=>({data:name==="taskflow_ads_promo_accounts"?{currency:"GTQ",initial_minor:500000,balance_minor:498525}:null}),then(resolve){
     if(name==="taskflow_ads_delivery_campaigns"){
      assert.equal(owner,"owner_test");pages++;
      resolve({data:rows.filter(c=>c.campaign_id>after).slice(0,size)});
@@ -383,6 +386,7 @@ test("Estado privado completo por propietario con 1,021 campañas y más de mil 
  }};
  const {accountAdvertiserStatus}=implementation({jwtVerify:async()=>({payload:{sub:"owner_test"}})});
  const result=await accountAdvertiserStatus(new Request("https://example.test/account/status",{headers:{Authorization:"Bearer qa"}}),db);
+ assert.equal(result.credit.balanceMinor,498525);assert.equal(result.credit.priceMinor,5);
  assert.equal(pages,11);assert.equal(result.campaigns.length,rows.length);
  assert.equal(result.adCodes.length,codes.length);assert.equal(new Set(result.adCodes.map(c=>c.ad_code)).size,codes.length);
  assert.equal(result.adCodes.at(-1).campaign_id,rows.at(-1).campaign_id);
@@ -458,4 +462,29 @@ test("La rotación distingue dos códigos que comparten el mismo archivo verific
  const pool=["one","two","three"].map(key=>({campaign_id:"cmp_"+key,creative_ids:["ad_"+key],placement:"entry",creative_hashes:hashes}));
  const ranks=rotationRanks(["cmp_one|ad_one"],[],"entry");
  assert.equal(orderedRotationCandidates(pool,"entry",ranks,new Set()).map(x=>x.id).join(","),"ad_three,ad_two,ad_one");
+});
+
+test("El crédito promocional usa el país registrado y no vuelve a concederse al iniciar sesión",async()=>{
+ let grants=0,quotes=0;
+ const {accountCredit}=implementation({fetch:async url=>{
+  assert.equal(url,'https://open.er-api.com/v6/latest/USD');quotes++;
+  return Response.json({result:'success',base_code:'USD',time_last_update_unix:Math.floor(Date.now()/1000),rates:{GTQ:8,MXN:20}});
+ }});
+ for(const [cc,currency,amount] of [['GT','GTQ',500000],['US','USD',62500],['MX','MXN',1250000],['CO','USD',62500]]){
+  let saved=null;
+  const db={from(table){let filtered=false;return {select(){return this},eq(){filtered=true;return this},not(){return this},order(){return this},limit(){return this},
+   maybeSingle:async()=>({data:table==='taskflow_ads_advertiser_enrollment'?{registration_country:cc}:filtered?saved:null})}},
+   async rpc(fn,p){assert.equal(fn,'taskflow_ads_welcome_credit');assert.equal(p.p_uid,'owner');
+    grants++;assert.equal(p.p_gtq,cc==='GT'?null:8);assert.equal(p.p_mxn,cc==='GT'?null:20);
+    saved={currency,initial_minor:amount,balance_minor:amount};return {data:saved}}};
+  const grant=await accountCredit(db,'owner','session');
+  assert.equal(grant.initialMinor,amount);assert.equal(grant.currency,currency);
+  saved.balance_minor=0;assert.equal((await accountCredit(db,'owner','session')).balanceMinor,0);
+ }
+ assert.equal(grants,4);assert.equal(quotes,3);
+});
+test('Sin perfil comercial verificado nunca se concede crédito',async()=>{
+ const {accountCredit}=implementation({fetch:async()=>new Response(null,{status:404})});
+ const db={from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:null})}}};
+ await assert.rejects(accountCredit(db,'viewer','token'),/NO_ACCESS/);
 });
