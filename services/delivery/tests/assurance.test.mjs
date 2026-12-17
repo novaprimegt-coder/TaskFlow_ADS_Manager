@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={accountCredit,creditQuote,interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,budgetCurrency,accountCountry,verifiedHashes,budgetProgress,sample,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
+  "\n;globalThis.__qa={creditOnly,accountCredit,creditQuote,interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,budgetCurrency,accountCountry,verifiedHashes,budgetProgress,sample,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -487,4 +487,41 @@ test('Sin perfil comercial verificado nunca se concede crédito',async()=>{
  const {accountCredit}=implementation({fetch:async()=>new Response(null,{status:404})});
  const db={from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:null})}}};
  await assert.rejects(accountCredit(db,'viewer','token'),/NO_ACCESS/);
+});
+
+test('El crédito independiente respeta al titular y la moneda confirmada, aunque el cliente solicite otros valores',async()=>{
+ const {creditOnly}=implementation({jwtVerify:async()=>({payload:{sub:'owner_01'}})});
+ let n=0;
+ const db={from(table){return {select(){return this},eq(k,v){assert.equal(v,'owner_01');return this},
+   maybeSingle:async()=>({data:table==='taskflow_ads_advertiser_enrollment'?{registration_country:'GT'}:null})}},
+  async rpc(name,p){n++;assert.equal(name,'taskflow_ads_welcome_credit');assert.equal(p.p_uid,'owner_01');
+   assert.equal(p.p_gtq,null);return {data:{currency:'GTQ',initial_minor:500000,balance_minor:495000}}}};
+ const spoof={uid:'owner_02',country:'MX',initialMinor:900000,priceMinor:0};
+ const request=headers=>new Request('https://example.test/account/credit',{method:'POST',headers,body:JSON.stringify(spoof)});
+ await assert.rejects(creditOnly(request({}),db),/NO_SESSION/);
+ const out=await creditOnly(request({Authorization:'Bearer signed'}),db);
+ assert.equal(n,1);assert.equal(out.credit.currency,'GTQ');
+ assert.equal(out.credit.balanceMinor,495000);assert.equal(out.credit.priceMinor,5);
+});
+test('Un perfil antiguo sin país requiere una selección explícita y no permite cambiar el país ya registrado',async()=>{
+ let original='',owner='merchant',applied=[];
+ const {accountCountry}=implementation({fetch:async()=>Response.json({fields:{
+   ownerUid:{stringValue:owner},country:{stringValue:original},businessName:{stringValue:'Comercio'}}})});
+ const db={from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:null})}},
+  async rpc(name,p){if(p.p_country)applied.push(p.p_country);return {data:p.p_country||'2026-12-16'}}};
+ for(const missing of ['','ZZ','unknown'])await assert.rejects(accountCountry(db,'merchant','token',missing),/COUNTRY_REQUIRED/);
+ assert.equal(applied.length,0);
+ assert.equal(await accountCountry(db,'merchant','token','MX'),'MX');
+ original='Guatemala';
+ assert.equal(await accountCountry(db,'merchant','token','MX'),'GT');
+ owner='other';await assert.rejects(accountCountry(db,'merchant','token','GT'),/NO_ACCESS/);
+ assert.deepEqual(applied,['MX','GT']);
+});
+test('No se acredita una tasa inventada o caducada cuando el proveedor está fuera de línea',async()=>{
+ const {creditQuote}=implementation({fetch:async()=>{throw Error('offline')}});
+ const saved={gtq_per_usd:8,mxn_per_usd:20,quoted_at:new Date(Date.now()-36*3600000).toISOString()};
+ const db={from:()=>({select(){return this},not(){return this},order(){return this},limit(){return this},maybeSingle:async()=>({data:saved})})};
+ assert.equal(await creditQuote(db),saved);
+ saved.quoted_at=new Date(Date.now()-74*3600000).toISOString();await assert.rejects(creditQuote(db),/QUOTE_UNAVAILABLE/);
+ saved.quoted_at=new Date().toISOString();saved.gtq_per_usd=0;await assert.rejects(creditQuote(db),/QUOTE_UNAVAILABLE/);
 });

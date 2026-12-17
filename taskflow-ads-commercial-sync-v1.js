@@ -18,7 +18,7 @@ export async function sync(){
   try{
    const token=await user.getIdToken(false);
    if(!token||current()?.uid!==uid)return false;
-   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),11000);
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
    let response;
    try{
     response=await fetch(ENDPOINT,{
@@ -31,6 +31,10 @@ export async function sync(){
    if(!response.ok)throw Error("SYNC_NOT_CONFIRMED");
    const result=await response.json();
    if(result?.ok!==true||result?.accountSynced!==true)throw Error("SYNC_NOT_CONFIRMED");
+   if(result.creditReady===false){
+    if(result.countryRequired!==true)schedule(uid);
+    return false;
+   }
    lastSuccess=Date.now();retries=0;cancel();return true;
   }catch(_){if(current()?.uid===uid)schedule(uid);return false}
  })();

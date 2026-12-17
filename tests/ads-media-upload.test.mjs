@@ -312,3 +312,17 @@ test("El alta usa GTQ, MXN o USD según el país de registro y confirma la entre
  assert.equal(ctx.deliveryLaunchResult({...c,approvalStatus:"pending"},free).ready,false);
  assert.equal(ctx.deliveryLaunchResult({...c,status:"paused"},free).ready,false);
 });
+
+test('El cliente de emergencia solo carga a demanda y puede reintentar una caída sin duplicar scripts',async()=>{
+ assert.doesNotMatch(html,/<script[^>]+src=["']https:\/\/taskflow-ads-media\.vercel\.app/);
+ const tags=[];
+ const ctx={window:{},setTimeout,clearTimeout,document:{createElement(){return {remove(){}}},head:{appendChild(tag){tags.push(tag)}}}};
+ runInNewContext(html.slice(html.indexOf('let emergencyUploadClient='),html.indexOf('const confirmedArchiveCopies=')),ctx);
+ assert.equal(tags.length,0);
+ const a=ctx.loadEmergencyUploadClient(),b=ctx.loadEmergencyUploadClient();
+ assert.equal(tags.length,1);assert.equal(a,b);
+ tags[0].onerror();await assert.rejects(a,/no disponible/);
+ const next=ctx.loadEmergencyUploadClient();
+ ctx.window.TaskFlowAdsFileUpload=()=>{};tags[1].onload();
+ await next;await ctx.loadEmergencyUploadClient();assert.equal(tags.length,2);
+});

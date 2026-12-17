@@ -29,8 +29,9 @@ async function call(route,method='GET',body,auth=true){
 }
 function shell(){
  return '<section id="tfAdsPayPalWallet" class="tf-wallet-panel" aria-label="Saldo publicitario">'+
- '<header class="tf-wallet-head"><div class="tf-wallet-logo" aria-hidden="true">P</div><div><small>FACTURACIÓN · PAYPAL</small><h3>Saldo publicitario</h3></div><span>USD</span></header>'+
- '<div class="tf-wallet-main"><small>Saldo acreditado</small><strong id="tfWalletAmount">—</strong><p id="tfWalletState" role="status">Verificando el saldo de tu cuenta…</p></div>'+
+ '<header class="tf-wallet-head"><div class="tf-wallet-logo" aria-hidden="true">P</div><div><small>FACTURACIÓN · PAYPAL</small><h3>Saldo de recargas</h3></div><span>USD</span></header>'+
+ '<div class="tf-wallet-main"><small>Recargas PayPal</small><strong id="tfWalletAmount">—</strong><p id="tfWalletState" role="status">Verificando el saldo de tu cuenta…</p></div>'+
+ '<div class="tf-wallet-main"><small>Crédito publicitario de bienvenida</small><strong id="tfWalletPromo">Consultando saldo…</strong><p>Este crédito se usa por impresión verificada y se lleva por separado de las recargas.</p></div>'+
  '<div class="tf-wallet-columns"><div class="tf-wallet-recharge"><h4>Recargar saldo</h4><p>Elige la cantidad que deseas pagar. Confirmarás cada compra en PayPal.</p>'+
  '<form id="tfWalletRechargeForm"><label for="tfWalletInputUSD">Cantidad en dólares estadounidenses</label><div class="tf-wallet-input"><span>US$</span><input id="tfWalletInputUSD" name="amount" type="number" inputmode="decimal" required min="0.01" max="10000" step="0.01" placeholder="0.00"></div>'+
  '<button id="tfWalletPayButton" type="submit" disabled>Verificando PayPal…</button></form></div>'+
@@ -116,6 +117,8 @@ function mount(ctx){
  if(!ctx?.root||!ctx?.currentUser)return;
  api=ctx;bind(ctx.root);
  if(!ctx.root.querySelector('#tfAdsPayPalWallet'))ctx.root.insertAdjacentHTML('afterbegin',shell());
+ const amount=document.getElementById('tfPromoAmount');
+ if(amount)text('tfWalletPromo',amount.textContent);
  void refresh();
 }
 function onAuth(ctx){

@@ -9,7 +9,7 @@ const index=readFileSync(new URL("../../../index.html",import.meta.url),"utf8");
 const centralUI=readFileSync(new URL("../../../taskflow-ads-central-users-v1.js",import.meta.url),"utf8");
 const commercialSync=readFileSync(new URL("../../../taskflow-ads-commercial-sync-v1.js",import.meta.url),"utf8");
 const adsSQL=readFileSync(new URL("../ads_registry_v1.sql",import.meta.url),"utf8");
-function server({firestoreStatus=200,wrongOwner=false}={}){
+function server({firestoreStatus=200,wrongOwner=false,credited=false,creditStatus=200}={}){
  let handler;
  const calls=[],records=[
   {uid:"firebase-user-01",email:"user@example.test",display_name:"Persona",first_synced_at:"2026-12-09T00:00:00Z",last_seen_at:"2026-12-09T00:00:00Z"}
@@ -20,6 +20,10 @@ function server({firestoreStatus=200,wrongOwner=false}={}){
   rpc(name,params){calls.push({name,params});return Promise.resolve({error:null})},
   from(table){
    calls.push({table});
+   if(table==="taskflow_ads_promo_accounts")return {
+    select(){return this},eq(key,id){assert.equal(key,'owner_uid');assert.equal(id,'firebase-user-01');return this},
+    async maybeSingle(){return {data:credited?{owner_uid:'firebase-user-01'}:null}}
+   };
    const items=table==="taskflow_ads_registered_users"?adsRecords:records;
    return {
     select(columns,options){calls.push({columns,options});return this},
@@ -37,7 +41,11 @@ function server({firestoreStatus=200,wrongOwner=false}={}){
  };
  const context={Deno,createClient:()=>db,createRemoteJWKSet:()=>({}),Response,Headers,URL,
   AbortController,setTimeout,clearTimeout,console:{warn(){}},
-  fetch:async url=>{
+  fetch:async (url,options)=>{
+   if(url.endsWith('/account/credit')){
+    calls.push({creditUrl:url,options});
+    return Response.json(creditStatus===409?{error:'COUNTRY_REQUIRED'}:{credit:{initialMinor:500000}},{status:creditStatus});
+   }
    calls.push({firestoreUrl:url});
    const path="projects/taskflow-b0ece/databases/(default)/documents/users/firebase-user-01/adsManager/business";
    return {ok:firestoreStatus===200,status:firestoreStatus,json:async()=>({
@@ -212,4 +220,32 @@ test("La navegación Usuarios está limitada a la cuenta Firebase central",()=>{
  assert.equal(visible({email:"taskflowgt.oficial@gmail.com",verified:false,admin:false}),false);
  assert.equal(visible({email:"taskflowgt.oficial@gmail.com",verified:false,admin:true}),true);
  assert.equal(visible({matchUid:false}),false);
+});
+
+test("El registro autenticado inicia el regalo aunque se cierre el panel, sin copiar datos del cliente",async()=>{
+ const h=server();
+ const result=await (await h.handler(req("/ads/sync",{method:"POST"}))).json();
+ assert.equal(result.creditReady,true);
+ const call=h.calls.find(x=>x.creditUrl);
+ assert.equal(call.creditUrl,'https://example.supabase.co/functions/v1/taskflow-ads-delivery/account/credit');
+ assert.equal(call.options.headers.Authorization,'Bearer good-user');
+ assert.equal(call.options.redirect,'error');
+ assert.equal(call.options.body,'{}');
+});
+test("Las cuentas con crédito o sin acceso no generan otra solicitud de abono",async()=>{
+ for(const config of [{credited:true},{wrongOwner:true},{firestoreStatus:404}]){
+  const h=server(config);
+  const r=await h.handler(req("/ads/sync",{method:"POST"}));
+  assert.equal(r.status,config.credited?200:403);
+  assert.ok(!h.calls.some(x=>x.creditUrl));
+ }
+});
+test("Una interrupción del crédito conserva el perfil sin confirmar un saldo ficticio",async()=>{
+ for(const creditStatus of [409,503]){
+  const h=server({creditStatus});
+  const result=await (await h.handler(req("/ads/sync",{method:"POST"}))).json();
+  assert.equal(result.accountSynced,true);
+  assert.equal(result.creditReady,false);
+  assert.equal(result.countryRequired,creditStatus===409);
+ }
 });

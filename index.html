@@ -3,7 +3,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"/>
-<meta name="tf-ads-media-build" content="1227"/>
+<meta name="tf-ads-media-build" content="1228"/>
 <meta content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" name="viewport"/>
 <meta content="#08111f" name="theme-color"/>
 <title>TaskFlow ADS Manager</title>
@@ -524,8 +524,8 @@ body{font-family:Arial,Helvetica,sans-serif;color:var(--meta-text)}
 #uploadZone:active{border-color:#0866ff;background:#eaf2ff}
 #uploadZone #creativeFile:focus-visible{outline:none!important}
 </style>
-<script src="https://taskflow-ads-media.vercel.app/blob-client.js?v=ads-500mb-multipart-20261106" defer></script>
-<script src="./ads-drive-archive-v1212.js?v=1227" defer></script>
+
+<script src="./ads-drive-archive-v1212.js?v=1228" defer></script>
 <style id="tfAdsNoOverflowMetric">
 #overviewView .metric{min-width:0;overflow:hidden;padding:14px 15px;border:1px solid #dfe5ed;border-radius:12px;box-shadow:0 3px 10px rgba(25,45,75,.035)}
 #overviewView .metric:before{width:3px;background:#1478eb}
@@ -892,8 +892,8 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 <link rel="stylesheet" href="./ads-budget-spacing-v12-5.css?v=1">
 <script src="./ads-impression-quote-v12-5.js?v=1"></script>
 <script defer src="./ads-dialogs-v12-4.js?v=1"></script>
-<script defer src="./ads-manager-modules.js?v=1227"></script>
-<script defer src="./ads-overview-v8.js?v=1227"></script>
+<script defer src="./ads-manager-modules.js?v=1228"></script>
+<script defer src="./ads-overview-v8.js?v=1228"></script>
 <style id="tfAdsCrystalizedHero2026">
 /* Fondo animado exclusivo del encabezado de inicio de sesión; no modifica el formulario. */
 #authView .auth-hero{
@@ -1179,7 +1179,7 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 <script defer src="./ads-crystal-hero.js?v=20261106-crystal-2"></script>
 <link rel="stylesheet" href="./ads-settings-theme.css?v=20261106-settings-1">
 <link rel="stylesheet" href="./ads-paypal-wallet.css?v=20261107-2">
-<script defer src="./ads-paypal-wallet.js?v=20261107-privacy-5"></script>
+<script defer src="./ads-paypal-wallet.js?v=20261216-credit"></script>
 <link rel="stylesheet" href="./ads-campaign-performance.css?v=20261107-campaign-results-2">
 
 <style id="tfAdsAuthCompactPremium20261119">
@@ -2532,10 +2532,16 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <section class="view active" id="overviewView">
 <div class="heading"><div><span class="eyebrow">Centro comercial</span><h2>Resumen de publicidad</h2><p>Presupuestos por campaña y resultados confirmados por anuncio.</p></div><div class="tf-overview-actions"><button class="secondary" id="refreshBtn" type="button">Actualizar</button><button class="primary" type="button" data-new>Crear campaña</button></div></div>
 <section id="tfPromoCredit" class="module-card" aria-label="Crédito de publicidad" style="margin-bottom:16px;overflow-wrap:anywhere">
- <span>Crédito publicitario disponible</span>
+ <span>Crédito publicitario de bienvenida</span>
  <strong id="tfPromoAmount" role="status">Consultando saldo…</strong>
  <small id="tfPromoDetail">Se descuentan 0.05 por impresión verificada en la moneda de tu cuenta.</small>
  <small id="tfPromoRate" hidden>Conversión de Q5,000 al registrarte · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" style="color:inherit">ExchangeRate-API</a></small>
+ <div id="tfPromoSetup" hidden>
+  <label for="tfPromoCountry">País donde registraste la cuenta</label>
+  <select id="tfPromoCountry" style="width:100%;margin:8px 0" aria-describedby="tfPromoCountryHint"></select>
+  <small id="tfPromoCountryHint">El país fija la moneda del crédito y solo se confirma una vez.</small>
+  <button id="tfPromoConfirm" type="button" class="secondary" style="margin-top:8px">Confirmar país</button>
+ </div>
 </section>
 <div class="tf-ads-summary-grid" id="tfAdsSummaryCards" role="group" aria-label="Cinco indicadores del resumen">
 <button class="tf-ads-summary-card" data-tf-summary-card="active" type="button" aria-haspopup="dialog" aria-controls="tfAdsSummaryDetail" aria-expanded="false"><span class="tf-v8-card-title">Campañas activas</span><strong class="tf-v8-card-number" id="tfSummaryActive">0</strong><span class="tf-v8-card-hint">Ver campañas e información <span aria-hidden="true">›</span></span></button>
@@ -3519,7 +3525,7 @@ async function saveCommercialPhoto(uid,data,createFields=null){
  const ref=businessRef(uid),existing=await getBusiness(uid);
  if(fbAuth?.currentUser?.uid!==uid)throw Error('La sesión cambió.');
  const fields={profilePhotoData:data};
- if(!existing)Object.assign(fields,createFields||{ownerUid:uid,ownerName:user.displayName||user.email||'Usuario',ownerEmail:user.email||'',businessName:currentUser?.company||'Cuenta comercial',country:currentUser?.registrationCountry||'GT',accountStatus:'active'});
+ if(!existing)Object.assign(fields,createFields||{ownerUid:uid,ownerName:user.displayName||user.email||'Usuario',ownerEmail:user.email||'',businessName:currentUser?.company||'Cuenta comercial',country:currentUser?.registrationCountry||'ZZ',accountStatus:'active'});
  const payload={...fields,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
  if(!existing)payload.createdAt=firebase.firestore.FieldValue.serverTimestamp();
  let writeError;
@@ -3585,6 +3591,11 @@ async function updateSidebarProfilePhoto(file){
    currentUser.profilePhotoData=data;
    renderBusinessAvatar();
    toast('Foto de perfil guardada y verificada.');
+   if(currentUser.hasBusiness===false){
+    currentUser.hasBusiness=true;
+    syncCommercialAccount();
+    void loadCommercialStatus(true);
+   }
   }
  }catch(err){toast((err?.message||'No se pudo actualizar la foto.')+' La foto anterior se conserva.')}
  finally{profilePhotoBusy=false;button.disabled=false;button.removeAttribute('aria-busy');button.title='Actualizar foto de perfil';input.value=''}
@@ -3621,17 +3632,16 @@ function ensureSessionReady(user){
   }
   if(!fbAuth||!fbDb){authMsg('No fue posible conectar con el servicio de cuentas. Verifica la conexión e inténtalo nuevamente.','error');return}
   const submit=$('authSubmit'),initialSubmitText=submit.textContent;submit.disabled=true;submit.textContent=mode==='login'?'Verificando acceso…':'Creando cuenta…';
-  let resolveGate=null,created=false,createdAccount=null,commercialSaved=false;
+  let resolveGate=null,createdUid='',commercialSaved=false;
   if(mode==='register')registrationGate=new Promise(resolve=>{resolveGate=resolve});
   try{
    if(mode==='register'){
     const cred=await fbAuth.createUserWithEmailAndPassword(email,pass);
-    created=true;createdAccount=cred.user;
+    createdUid=cred.user.uid;
     await saveCommercialPhoto(cred.user.uid,preparedProfilePhoto,{ownerUid:cred.user.uid,ownerName:name,ownerEmail:email,businessName:company,country:registrationCountry,accountStatus:'active'});
     commercialSaved=true;
     try{await withDeadline(cred.user.updateProfile({displayName:name}),8000,'Nombre de cuenta pendiente.')}catch(e){console.warn('Nombre de autenticación pendiente:',e?.message)}
-    
-syncCommercialAccount();
+    syncCommercialAccount();
     clearPhotoPreview();$('profilePhotoInput').value='';
     authMsg('Cuenta comercial creada correctamente.','success');
    }else{
@@ -3642,19 +3652,11 @@ syncCommercialAccount();
      await ensureSessionReady(credential.user||fbAuth.currentUser);
    }
   }catch(err){
-   if(mode==='register'&&created&&!commercialSaved){
-    // No conservar una cuenta recién creada cuando la foto requerida o el
-    // registro empresarial no se pudieron completar.
-    let rolledBack=false;
-    if(createdAccount&&fbAuth?.currentUser?.uid===createdAccount.uid){
-     try{await createdAccount.delete();rolledBack=true}catch(error){
-      console.warn('ADS: no se pudo revertir el registro incompleto',error?.code||error?.message)
-     }
-    }
-    try{if(fbAuth?.currentUser)await fbAuth.signOut()}catch(_){}
-    authMsg(rolledBack?
-     'No se completó el registro ni la foto de perfil. Comprueba la conexión y vuelve a crear la cuenta.':
-     'No se completó el registro de la foto. Si tu correo ya quedó registrado, inicia sesión y añade la foto desde el menú lateral.','error');
+   if(mode==='register'&&createdUid&&!commercialSaved){
+    // Una respuesta perdida no prueba que haya fallado la escritura remota.
+    // Conservar la identidad y permitir recuperar el perfil en la misma cuenta.
+    try{if(fbAuth?.currentUser?.uid===createdUid)await fbAuth.signOut()}catch(_){}
+    authMsg('Tu cuenta se creó. Inicia sesión para verificar el perfil y completar los datos pendientes.','error');
    }else authMsg(['ads/profile-unavailable','ads/profile-denied','ads/profile-session'].includes(err?.code)?err.message:err?.code==='ads/timeout'?'El servicio de autenticación no respondió a tiempo.':friendlyAuthError(err),'error');
   }finally{
    if(resolveGate)resolveGate();
@@ -3757,21 +3759,77 @@ const tfAdVerifiedCodes=new Map(),tfAdBillingByCampaign=new Map();
 let tfAdsCommercialPromise=null,tfAdsCommercialAt=0,tfAdsCommercialOwner='';
 function adVerifiedCode(campaignId,adId){return tfAdVerifiedCodes.get(String(campaignId)+'|'+String(adId))||''}
 function readBillingState(campaignId){return tfAdBillingByCampaign.get(String(campaignId))||null}
-function showPromoCredit(credit){
- const ready=credit&&credit.currency===budgetCurrency()&&Number.isSafeInteger(credit.balanceMinor)&&credit.balanceMinor>=0&&credit.priceMinor===5;
- $('tfPromoAmount').textContent=ready?money(credit.balanceMinor/100):'Consultando saldo…';
+function validPromoCredit(credit){
+ return !!credit&&['GTQ','MXN','USD'].includes(credit.currency)&&Number.isSafeInteger(credit.balanceMinor)&&credit.balanceMinor>=0&&
+  Number.isSafeInteger(credit.initialMinor)&&credit.initialMinor>0&&credit.priceMinor===5;
+}
+function showPromoCredit(credit,pending=false){
+ const ready=validPromoCredit(credit)&&credit.currency===budgetCurrency();
+ if(currentUser)currentUser.promoCredit=ready?credit:null;
+ $('tfPromoSetup').hidden=true;
+ $('tfPromoAmount').textContent=ready?money(credit.balanceMinor/100):pending?'Saldo por confirmar':'Consultando saldo…';
  $('tfPromoRate').hidden=!ready||!credit.quotedAt;
- $('tfPromoDetail').textContent=!ready?'Esperando confirmación de tu cuenta.':
+ $('tfPromoDetail').textContent=!ready?(pending?'Volveremos a consultar tu saldo automáticamente.':'Esperando confirmación de tu cuenta.'):
   credit.balanceMinor<credit.priceMinor?'Campañas en pausa hasta que tengas crédito para otra impresión.':
   'Crédito inicial de '+money(credit.initialMinor/100)+' · '+money(credit.priceMinor/100)+' por impresión verificada.';
+ const wallet=$('tfWalletPromo');
+ if(wallet)wallet.textContent=$('tfPromoAmount').textContent;
 }
+function showMissingPromoCountry(){
+ prepareBusinessCountries();
+ const field=$('tfPromoCountry');
+ if(!field.options.length){
+  field.add(new Option('Selecciona tu país',''));
+  for(const opt of $('businessCountry').options)if(opt.value)field.add(new Option(opt.text,opt.value));
+ }
+ $('tfPromoAmount').textContent='Crédito de bienvenida pendiente';
+ if($('tfWalletPromo'))$('tfWalletPromo').textContent='Confirma el país en el resumen';
+ $('tfPromoDetail').textContent='Confirma el país de tu cuenta comercial para recibir el equivalente a Q5,000.';
+ $('tfPromoSetup').hidden=false;
+}
+function sameAdsOwner(uid){return !!uid&&currentUser?.id===uid&&fbAuth?.currentUser?.uid===uid}
+async function requestCommercialData(uid,creditOnly=false,country=''){
+ const endpoint=creditOnly?ADS_ACCOUNT_STATUS_URL.replace('/account/status','/account/credit'):ADS_ACCOUNT_STATUS_URL;
+ for(let attempt=0;attempt<2;attempt++){
+  if(!sameAdsOwner(uid))return null;
+  const token=await withDeadline(fbAuth.currentUser.getIdToken(attempt===1),8500,'Sesión pendiente.');
+  if(!sameAdsOwner(uid))return null;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+   const resp=await fetch(endpoint,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(country?{country}:{}),signal:controller.signal});
+   if(!sameAdsOwner(uid))return null;
+   if(resp.status===401&&!attempt)continue;
+   if(resp.status===409&&(await resp.json()).error==='COUNTRY_REQUIRED')return {countryRequired:true};
+   if(!resp.ok)throw Object.assign(Error('COMMERCIAL_STATUS_UNAVAILABLE'),{status:resp.status});
+   const data=await resp.json();
+   if(!validPromoCredit(data?.credit)||data.budgetCurrency!==data.credit.currency)throw Error('CREDIT_NOT_CONFIRMED');
+   return data;
+  }finally{clearTimeout(timer)}
+ }
+}
+$('tfPromoConfirm').addEventListener('click',async()=>{
+ const uid=currentUser?.id,cc=$('tfPromoCountry').value,btn=$('tfPromoConfirm');
+ if(btn.disabled||!sameAdsOwner(uid))return;
+ if(!TF_ADS_COUNTRY_CODES.includes(cc)){$('tfPromoCountry').focus();return}
+ btn.disabled=true;
+ try{
+  const data=await requestCommercialData(uid,true,cc);
+  if(!sameAdsOwner(uid)||!data)return;
+  if(data.countryRequired)throw Error('COUNTRY_REQUIRED');
+  applyCommercialResponse(data,uid);
+  syncCommercialAccount();
+  void loadCommercialStatus(true);
+ }catch(_){if(sameAdsOwner(uid))$('tfPromoDetail').textContent='Falta confirmar el saldo. Intenta de nuevo cuando tengas conexión.'}
+ finally{btn.disabled=false}
+});
 function applyCommercialResponse(data,ownerId){
  let deliveryChanged=false;
  if(!ownerId||currentUser?.id!==ownerId||fbAuth?.currentUser?.uid!==ownerId)return;
  if(['GTQ','MXN','USD'].includes(data?.budgetCurrency)&&currentUser.budgetCurrency!==data.budgetCurrency){
   currentUser.budgetCurrency=data.budgetCurrency;paintBudgetCurrency();deliveryChanged=true;
  }
- if(data?.complete&&data.credit)showPromoCredit(data.credit);
+ if(validPromoCredit(data?.credit))showPromoCredit(data.credit);
  if(['empty','possible','unknown'].includes(data?.interestInventory)&&tfAdsInterestInventory!==data.interestInventory){tfAdsInterestInventory=data.interestInventory;deliveryChanged=true;refreshInterestAvailability()}
  // /sync solo devuelve la campaña modificada. Solo un inventario completo
  // permite retirar del resumen permisos ausentes de la última respuesta.
@@ -3813,25 +3871,33 @@ async function loadCommercialStatus(force=false){
  if(tfAdsCommercialPromise)return tfAdsCommercialPromise;
  if(!force&&Date.now()-tfAdsCommercialAt<19000)return;
  const work=(async()=>{
-  const token=await fbAuth.currentUser.getIdToken();
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
-  try{
-   const resp=await fetch(ADS_ACCOUNT_STATUS_URL,{
-    method:'POST',mode:'cors',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
-    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',signal:controller.signal
-   });
-   if(!resp.ok)throw Error('COMMERCIAL_STATUS_UNAVAILABLE');
-   const data=await resp.json();
-   if(uid!==currentUser?.id)return;
-   applyCommercialResponse(data,uid);
-   tfAdsCommercialAt=Date.now();
-   if($('placeholderView')?.classList.contains('active')&&$('placeholderTitle')?.textContent==='Creativos')renderModule('creatives');
-  }finally{clearTimeout(timeout)}
+  let data;
+  try{data=await requestCommercialData(uid)}
+  catch(error){
+   if(!sameAdsOwner(uid)||[401,403,429].includes(error.status)||navigator.onLine===false)throw error;
+   // Una caída de informes o códigos no debe ocultar ni reiniciar el saldo.
+   data=await requestCommercialData(uid,true);
+  }
+  if(!sameAdsOwner(uid)||!data)return;
+  if(data.countryRequired){if(!currentUser.promoCredit)showMissingPromoCountry();return}
+  applyCommercialResponse(data,uid);
+  if(data.complete)tfAdsCommercialAt=Date.now();
+  if(data.complete&&$('placeholderView')?.classList.contains('active')&&$('placeholderTitle')?.textContent==='Creativos')renderModule('creatives');
  })();
  tfAdsCommercialPromise=work;
- try{await work}catch(error){if(uid===currentUser?.id&&uid===fbAuth?.currentUser?.uid){showPromoCredit(null);$('tfPromoAmount').textContent='Saldo por confirmar';}console.warn('TaskFlow ADS: estado comercial pendiente',error?.message||'Sin conexión')}
- finally{if(tfAdsCommercialPromise===work)tfAdsCommercialPromise=null}
+ try{await work}catch(error){
+  if(sameAdsOwner(uid)&&$('tfPromoSetup').hidden){
+   if(currentUser.promoCredit)$('tfPromoDetail').textContent='Último saldo confirmado. Se actualizará al recuperar la conexión.';
+   else if(error.status===403&&currentUser.hasBusiness===false){
+    $('tfPromoAmount').textContent='Perfil comercial pendiente';
+    $('tfPromoDetail').textContent='Agrega la foto de tu perfil comercial en el menú lateral para completar tu registro en ADS.';
+   }else showPromoCredit(null,true);
+  }
+  console.warn('TaskFlow ADS: estado comercial pendiente',error?.message||'Sin conexión');
+ }finally{if(tfAdsCommercialPromise===work)tfAdsCommercialPromise=null}
 }
+window.addEventListener('online',()=>{if(currentUser?.id)void loadCommercialStatus(true)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&currentUser?.id)void loadCommercialStatus()});
 
 async function syncPrivateDelivery(campaignId,ownerUid,requireEligible=false,receipt=null){
  if(!fbAuth?.currentUser||!currentUser||!campaignId||!/^[A-Za-z0-9_-]{3,128}$/.test(String(campaignId)))return false;
@@ -4117,7 +4183,7 @@ function clearAdminView(){
 function syncCommercialAccount(){
  const owner=fbAuth?.currentUser;
  if(!owner)return;
- void import('./taskflow-ads-commercial-sync-v1.js?users=20261209-v1').then(mod=>{
+ void import('./taskflow-ads-commercial-sync-v1.js?users=20261216-credit').then(mod=>{
   if(fbAuth?.currentUser?.uid===owner.uid)mod.start(()=>fbAuth?.currentUser)
  }).catch(()=>{/* Registro administrativo no bloquea campañas. */});
 }
@@ -4144,6 +4210,7 @@ async function handleAuthState(user){
  const generation=campaignWatchGeneration;
  const isCurrent=()=>generation===campaignWatchGeneration&&fbAuth?.currentUser?.uid===user?.uid;
  if(!user||currentUser?.id!==user.uid){
+  $('tfPromoCountry').value='';$('tfPromoSetup').hidden=true;
   if(backgroundUpload&&backgroundUpload.uid!==user?.uid){backgroundUpload.invalid=true;backgroundUpload=null;$('tfBackgroundUpload').hidden=true;$('tfBackgroundMinimize').hidden=true;}
   campaigns=[];selectedCampaignIds.clear();isAdsAdmin=false;currentUser=null;
   if(!$('campaignModal').hidden)closeModal();
@@ -4165,7 +4232,7 @@ async function handleAuthState(user){
  if(!isCurrent())return;
  if(business?.accountStatus==='suspended'){authMsg('Esta cuenta comercial está suspendida.','error');await fbAuth.signOut();return}
  isAdsAdmin=admin;
- currentUser={id:user.uid,uid:user.uid,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',registrationCountry:business?.country||'ZZ',budgetCurrency:countryCurrency(business?.country),email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',profilePhotoData:safeProfilePhotoData(business?.profilePhotoData),photoStoragePath:business?.photoStoragePath||''};
+ currentUser={id:user.uid,uid:user.uid,hasBusiness:!!business?.businessName,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',registrationCountry:business?.country||'ZZ',budgetCurrency:countryCurrency(business?.country),email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',profilePhotoData:safeProfilePhotoData(business?.profilePhotoData),photoStoragePath:business?.photoStoragePath||''};
  paintBudgetCurrency();
  showPromoCredit(null);
  syncCommercialAccount();
@@ -5114,6 +5181,26 @@ async function storeMediaInFirebase(campaignId,ad,placement,onProgress=null){
   return {src:url,storagePath:path};
  }catch(error){console.warn('No se completó la carga del creativo:',error?.code||error?.message);throw error}
 }
+// El arranque, la sesión y las subidas normales no dependen de Blob.
+let emergencyUploadClient=null;
+function loadEmergencyUploadClient(){
+ if(typeof window.TaskFlowAdsFileUpload==='function')return Promise.resolve();
+ if(emergencyUploadClient)return emergencyUploadClient;
+ emergencyUploadClient=new Promise((resolve,reject)=>{
+  const tag=document.createElement('script');
+  tag.src='https://taskflow-ads-media.vercel.app/blob-client.js?v=ads-500mb-multipart-20261106';
+  tag.async=true;tag.referrerPolicy='no-referrer';
+  const timer=setTimeout(()=>finish(false),12000);
+  function finish(ok){
+   clearTimeout(timer);tag.onload=tag.onerror=null;tag.remove();
+   if(ok&&typeof window.TaskFlowAdsFileUpload==='function')resolve();
+   else reject(Error('Servicio de carga alternativo no disponible.'));
+  }
+  tag.onload=()=>finish(true);tag.onerror=()=>finish(false);
+  document.head.appendChild(tag);
+ }).finally(()=>{emergencyUploadClient=null});
+ return emergencyUploadClient;
+}
 const confirmedArchiveCopies=new WeakMap();
 // Drive es el original y la primera ruta de reproducción para todos los formatos.
 // Sin recibo del original se conserva el borrador, sin subir una copia independiente.
@@ -5167,7 +5254,8 @@ async function uploadCreative(campaignId,ad,placement){
  if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw new Error('La sesión cambió; el archivo original se conserva.');
  const errors=[];
  const attemptBlob=async()=>{
-  if(typeof window.TaskFlowAdsFileUpload!=='function')throw new Error('Servicio de carga Blob no disponible.');
+  if(typeof window.TaskFlowAdsFileUpload!=='function')await loadEmergencyUploadClient();
+  if(currentUser?.id!==ownerUid||fbAuth?.currentUser?.uid!==ownerUid)throw Error('La sesión cambió.');
   const token=await withDeadline(user.getIdToken(),15000,'No se pudo renovar la autenticación.');
   const ctrl=new AbortController();
   let watchdog=null,lastProgress=-1;

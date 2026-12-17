@@ -127,16 +127,22 @@ function budgetCurrency(countryCode){
  if(code==="mx"||code==="mexico")return "MXN";
  return "USD";
 }
-async function accountCountry(db,uid,token){
+// Solo una cuenta comercial anterior sin país puede completar el dato.
+const registrationCountries=new Set('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' '));
+async function accountCountry(db,uid,token,missingCountry=""){
  const {data:account,error}=await db.from("taskflow_ads_advertiser_enrollment")
   .select("registration_country").eq("owner_uid",uid).maybeSingle();
  if(error)throw Error("ACCOUNT_UNAVAILABLE");
  if(account?.registration_country)return account.registration_country;
  const profile=await firestore("users/"+encodeURIComponent(uid)+"/adsManager/business",token);
  if(profile?.ownerUid&&profile.ownerUid!==uid)throw Error("NO_ACCESS");
- const raw=String(profile?.country||"").trim().toUpperCase();
+ if(!profile?.businessName?.trim()||profile.accountStatus==='suspended')throw Error("NO_ACCESS");
+ let raw=String(profile.country||"").trim().toUpperCase();
+ if(!raw||raw==="ZZ"){
+  if(!registrationCountries.has(missingCountry))throw Error("COUNTRY_REQUIRED");
+  raw=missingCountry;
+ }
  const countryCode=/^[A-Z]{2}$/.test(raw)?raw:budgetCurrency(raw)==="MXN"?"MX":budgetCurrency(raw)==="GTQ"?"GT":"ZZ";
- if(!profile?.businessName?.trim()||profile.accountStatus==='suspended'||!raw)throw Error("NO_ACCESS");
  if(!account){
   const enrolled=await db.rpc("taskflow_ads_enroll_advertiser",{p_owner_uid:uid});
   if(enrolled.error||!enrolled.data)throw Error("ACCOUNT_UNAVAILABLE");
@@ -151,7 +157,8 @@ async function creditQuote(db){
  const {data:last}=await db.from("taskflow_ads_promo_accounts")
   .select("gtq_per_usd,mxn_per_usd,quoted_at").not("quoted_at","is",null)
   .order("quoted_at",{ascending:false}).limit(1).maybeSingle();
- const age=Date.now()-Date.parse(last?.quoted_at);
+ const validLast=last&&[last.gtq_per_usd,last.mxn_per_usd].every(n=>Number.isFinite(n)&&n>=1&&n<=100);
+ const age=validLast?Date.now()-Date.parse(last.quoted_at):NaN;
  if(age>=0&&age<86400000)return last;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500);
  try{
@@ -166,13 +173,13 @@ async function creditQuote(db){
   throw Error("QUOTE_UNAVAILABLE");
  }finally{clearTimeout(timer)}
 }
-async function accountCredit(db,uid,token){
+async function accountCredit(db,uid,token,missingCountry=""){
  const fields="currency,initial_minor,balance_minor,quoted_at";
  const {data:existing,error}=await db.from("taskflow_ads_promo_accounts").select(fields).eq("owner_uid",uid).maybeSingle();
  if(error)throw Error("ACCOUNT_UNAVAILABLE");
  let row=existing;
  if(!row){
-  const code=await accountCountry(db,uid,token);
+  const code=await accountCountry(db,uid,token,missingCountry);
   const quote=budgetCurrency(code)==="GTQ"?null:await creditQuote(db);
   const grant=await db.rpc("taskflow_ads_welcome_credit",{p_uid:uid,p_gtq:quote?.gtq_per_usd??null,
    p_mxn:quote?.mxn_per_usd??null,p_quote:quote?.quoted_at??null});
@@ -1002,6 +1009,15 @@ async function ownerCampaignRows(db,uid,fields){
   cursor=next;
  }
 }
+// Consultar el regalo independientemente de informes, campañas y códigos.
+// El titular procede únicamente de Firebase. El cliente no elige importes ni divisas.
+async function creditOnly(req,db){
+ const user=await identity(req);
+ const input=await body(req);
+ const cc=typeof input?.country==="string"?input.country.trim().toUpperCase():"";
+ const credit=await accountCredit(db,user.uid,user.token,cc);
+ return {credit,budgetCurrency:credit.currency};
+}
 async function accountAdvertiserStatus(req,db){
  const user=await identity(req);
  const credit=await accountCredit(db,user.uid,user.token);
@@ -1134,6 +1150,7 @@ Deno.serve(async req=>{ const origin=req.headers.get("origin");
   if(req.method==="GET"&&path.endsWith("/geo/available"))return response(req,200,await availableGeoInventory(req,db));
   if(req.method==="GET"&&path.endsWith("/admin/report-code"))return response(req,200,await findAdByReportCode(req,db));
   if(path.endsWith("/codes"))return response(req,200,await readCreativeCodes(req,db));
+  if(path.endsWith("/account/credit"))return response(req,200,await creditOnly(req,db));
   if(path.endsWith("/account/status"))return response(req,200,await accountAdvertiserStatus(req,db));
   if(path.endsWith("/profile/get"))return response(req,200,await adProfile(req,db));
   if(path.endsWith("/profile/set"))return response(req,200,await setAdProfile(req,db));
@@ -1150,6 +1167,7 @@ Deno.serve(async req=>{ const origin=req.headers.get("origin");
   if(path.endsWith("/conversion/record"))return response(req,200,await conversionRecord(req,db));
   return response(req,404,{error:"NOT_FOUND"});
  }catch(e){
+  if(e?.message==="COUNTRY_REQUIRED")return response(req,409,{error:"COUNTRY_REQUIRED"});
   // Do not disclose campaign budgets, rules, internals, error strings or payment data.
   console.warn("ADS private delivery:",e?.message||"unknown");
   return response(req,e?.message==="BAD_INPUT"?400:e?.message==="NO_SESSION"?401:e?.message==="NO_ACCESS"?403:503,{error:"REQUEST_UNAVAILABLE"});

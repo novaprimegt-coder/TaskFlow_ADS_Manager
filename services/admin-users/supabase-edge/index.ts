@@ -68,6 +68,24 @@ async function adminUsers(db,account,req){
  return {ok:true,source:"firebase_verified_account_sync",historicalComplete:false,
   totalSynced:count??0,page,pageSize:size,hasMore:offset+(data?.length||0)<(count??0),users:data||[]};
 }
+// Comprobar el crédito al guardar el registro, aunque el panel no llegue
+// a abrirse. La concesión se realiza en la misma operación idempotente
+// que usa el panel. Nunca reenviar la sesión fuera de este proyecto.
+async function ensureWelcomeCredit(db,account){
+ const {data,error}=await db.from("taskflow_ads_promo_accounts")
+  .select("owner_uid").eq("owner_uid",account.uid).maybeSingle();
+ if(error)return false;
+ if(data)return true;
+ const url=new URL("/functions/v1/taskflow-ads-delivery/account/credit",Deno.env.get("SUPABASE_URL"));
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),7500);
+ try{
+  const result=await fetch(url.href,{method:"POST",cache:"no-store",redirect:"error",signal:abort.signal,
+   headers:{Authorization:"Bearer "+account.token,"Content-Type":"application/json"},body:"{}"});
+  const payload=await result.json();
+  if(result.status===409&&payload?.error==="COUNTRY_REQUIRED")return "country";
+  return result.ok&&Number.isSafeInteger(payload?.credit?.initialMinor)&&payload.credit.initialMinor>0;
+ }finally{clearTimeout(timer)}
+}
 // Un registro ADS solo se confirma cuando existe el perfil comercial propio en
 // Firestore, consultado por el SERVIDOR con el ID token Firebase del propietario.
 async function adsSync(db,account){
@@ -100,7 +118,10 @@ async function adsSync(db,account){
   p_business_name:business
  });
  if(error)throw Error("ADS_SYNC_FAILED");
- return {ok:true,accountSynced:true};
+ if(field("accountStatus")==="suspended")return {ok:true,accountSynced:true};
+ let ready=false;
+ try{ready=await ensureWelcomeCredit(db,account)}catch(_){console.warn("ADS credit pending")}
+ return {ok:true,accountSynced:true,creditReady:ready===true,countryRequired:ready==="country"};
 }
 async function adminAdsUsers(db,account,req){
  if(!centralAdmin(account))throw Error("NO_ACCESS");

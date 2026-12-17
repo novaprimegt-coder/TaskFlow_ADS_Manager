@@ -584,12 +584,28 @@ function reportContent(api,data){
 async function reports(api,refresh){
  const holder=document.getElementById('tfAdsReportsPayload');if(!holder)return;
  const version=view,owner=api.currentUser.id;
- holder.innerHTML='<div class="tf-tool-loading">Consultando entrega verificada e historial publicitario…</div>';
- const [historical,privateReport]=await Promise.allSettled([getMetrics(api,refresh),getVerifiedMetrics(api)]);
+ holder.innerHTML='<div class="tf-tool-loading">Consultando entrega verificada…</div>';
+ const verified=await getVerifiedMetrics(api).catch(()=>null);
  if(view!==version||version!=='reports'||owner!==current?.currentUser?.id||!holder.isConnected)return;
- const verified=privateReport.status==='fulfilled'?privateReport.value:null;
- const history=historical.status==='fulfilled'?reportContent(api,historical.value):section('Histórico de eventos','<p class="tf-tool-warning">El registro histórico no está disponible; los datos de entrega confirmada se muestran por separado.</p>');
- holder.innerHTML=verifiedSection(api,verified)+'<details class="tf-ads-legacy-history"><summary>Consultar histórico anterior (no verificado)</summary>'+section('Historial anterior (sin comprobación de selección)','<p class="tf-tool-note">Estos registros se almacenaron con el método anterior. No se suman a la entrega verificada ni acreditan metas contratadas.</p>'+history)+'</details>';
+ holder.innerHTML=verifiedSection(api,verified)+'<details class="tf-ads-legacy-history"><summary>Consultar histórico anterior (no verificado)</summary><div data-legacy></div></details>';
+ // El proveedor anterior solo se consulta si se abre el historial expresamente.
+ const details=holder.querySelector('details.tf-ads-legacy-history');
+ details.addEventListener('toggle',async()=>{
+  if(!details.open||details.dataset.loaded)return;
+  details.dataset.loaded='1';
+  const area=details.querySelector('[data-legacy]');
+  area.textContent='Consultando el historial anterior…';
+  try{
+   const history=await getMetrics(api,refresh);
+   if(area.isConnected&&owner===current?.currentUser?.id&&view===version){
+    area.innerHTML=section('Historial anterior','<p class="tf-tool-note">Estos registros no se suman a la entrega verificada ni consumen crédito.</p>'+reportContent(api,history));
+    if(history.failed?.length)delete details.dataset.loaded;
+   }
+  }catch(_){
+   delete details.dataset.loaded;
+   area.textContent='El historial anterior no está disponible.';
+  }
+ });
 }
 function budgetDayCount(start,end){
  const valid=s=>/^\d{4}-\d{2}-\d{2}$/.test(String(s||''))&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
