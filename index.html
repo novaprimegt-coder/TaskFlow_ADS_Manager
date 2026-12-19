@@ -2346,6 +2346,24 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 #tfSummaryTotal{font-size:clamp(13px,3.4vw,24px);font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:normal}
 @media(max-width:540px){.tf-ads-summary-card[data-tf-summary-card="total"]{grid-column:1/-1}}
 </style>
+<script>
+if(new URLSearchParams(location.search).get('registro')==='taskflow' && window.parent!==window)
+ document.documentElement.classList.add('tfSignup');
+</script>
+<style>
+html.tfSignup,html.tfSignup body,html.tfSignup #authView,html.tfSignup #authView .auth-panel{background:transparent!important;min-height:0!important;height:auto!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important}
+html.tfSignup #authView{display:block!important;width:100%!important}
+html.tfSignup #authView :is(.auth-hero,.auth-logo,.auth-tabs,.auth-note),html.tfSignup #authView #authForm[hidden]{display:none!important}
+html.tfSignup #authView .auth-panel{width:100%!important;overflow:visible!important}
+html.tfSignup #authView .auth-box{padding:4px;display:flow-root}
+html.tfSignup #authView #authForm .field label{font-size:13px!important}
+html.tfSignup #authView #authForm :is(input,select){font-size:14px!important;min-width:0;max-width:100%;color-scheme:dark}
+html.tfSignup #authView .tf-ads-profile-photo-picker{display:flex;flex-wrap:wrap}
+html.tfSignup #authView .tf-ads-photo-picker-copy{min-width:0;width:100%}
+html.tfSignup #authView #authSubmit{font-size:15px!important;min-height:48px}
+#tfSignupDone{padding:18px;border:1px solid #448591;border-radius:16px;background:#0b2439;color:#e3faff;line-height:1.5}
+#tfSignupDone a{display:block;color:#67fff1;font-weight:700;margin-top:16px}
+</style>
 </head>
 <body>
 
@@ -2486,6 +2504,7 @@ html body #overviewView .tf-v11-graph-card .tf-v8-empty{padding:12px;border-radi
 <button class="auth-tab active" id="loginTab" type="button" role="tab" aria-selected="true" aria-controls="authForm">Iniciar sesión</button>
 <button class="auth-tab" id="registerTab" type="button" role="tab" aria-selected="false" aria-controls="authForm">Crear cuenta</button>
 </div>
+<div id="tfSignupDone" role="status" hidden><strong>Cuenta de publicidad activa</strong><p>Tu sesión de ADS está lista.</p><a href="./" target="_top">Abrir ADS Manager →</a></div>
 <form id="authForm" novalidate="">
 <div class="field" hidden="" id="nameField"><label>Nombre completo</label><input autocomplete="name" id="fullName" maxlength="80" placeholder="Nombre del responsable"/></div>
 <div class="field" hidden="" id="companyField"><label>Empresa o marca · Solo publicidad</label><input id="companyName" maxlength="100" placeholder="Nombre comercial"/></div>
@@ -3031,6 +3050,8 @@ document.addEventListener('DOMContentLoaded',init,{once:true});
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);const qa=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const embeddedSignup=document.documentElement.classList.contains('tfSignup');
+const directSignup=new URLSearchParams(location.search).get('registro')==='taskflow';
 const TF_ADS_COUNTRY_CODES='AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
 
 const TF_AD_INTERESTS = {
@@ -3702,7 +3723,7 @@ async function updateSidebarProfilePhoto(file){
  finally{profilePhotoBusy=false;button.disabled=false;button.removeAttribute('aria-busy');button.title='Actualizar foto de perfil';input.value=''}
 }
 
-function setAuthMode(mode){resetPasswordVisibility();const reg=mode==='register';$('loginTab').classList.toggle('active',!reg);$('registerTab').classList.toggle('active',reg);$('loginTab').setAttribute('aria-selected',String(!reg));$('registerTab').setAttribute('aria-selected',String(reg));$('nameField').hidden=!reg;$('companyField').hidden=!reg;$('businessCountryField').hidden=!reg;$('businessCountry').required=reg;if(reg)prepareBusinessCountries();$('profilePhotoField').hidden=!reg;$('profilePhotoInput').required=reg;$('confirmField').hidden=!reg;if(!reg){$('profilePhotoInput').value='';clearPhotoPreview()}$('authSubmit').textContent=reg?'Crear cuenta':'Iniciar sesión';$('authForm').dataset.mode=reg?'register':'login';$('password').autocomplete=reg?'new-password':'current-password';window.TaskFlowGooey?.go(reg?1:0);authMsg('')}
+function setAuthMode(mode){if(embeddedSignup)mode='register';resetPasswordVisibility();const reg=mode==='register';$('loginTab').classList.toggle('active',!reg);$('registerTab').classList.toggle('active',reg);$('loginTab').setAttribute('aria-selected',String(!reg));$('registerTab').setAttribute('aria-selected',String(reg));$('nameField').hidden=!reg;$('companyField').hidden=!reg;$('businessCountryField').hidden=!reg;$('businessCountry').required=reg;if(reg)prepareBusinessCountries();$('profilePhotoField').hidden=!reg;$('profilePhotoInput').required=reg;$('confirmField').hidden=!reg;if(!reg){$('profilePhotoInput').value='';clearPhotoPreview()}$('authSubmit').textContent=reg?(embeddedSignup?'Crear cuenta ADS':'Crear cuenta'):'Iniciar sesión';$('authForm').dataset.mode=reg?'register':'login';$('password').autocomplete=reg?'new-password':'current-password';window.TaskFlowGooey?.go(reg?1:0);authMsg('')}
 function friendlyAuthError(err){const c=String(err&&err.code||'');const map={'auth/email-already-in-use':'Ese correo ya está registrado.','auth/invalid-email':'El correo electrónico no es válido.','auth/weak-password':'La contraseña debe tener al menos 8 caracteres.','auth/invalid-credential':'Correo o contraseña incorrectos.','auth/user-not-found':'No existe una cuenta con ese correo.','auth/wrong-password':'Correo o contraseña incorrectos.','auth/too-many-requests':'Demasiados intentos. Intenta nuevamente más tarde.','auth/network-request-failed':'No hay conexión con el servicio de cuentas.','auth/unauthorized-domain':'Este dominio todavía no está autorizado para iniciar sesión.','auth/user-disabled':'Esta cuenta está deshabilitada. Contacta con el administrador.','auth/operation-not-allowed':'El acceso con correo y contraseña no está habilitado en Firebase.','auth/web-storage-unsupported':'El navegador impide guardar la sesión. Comprueba la privacidad y el almacenamiento del navegador.','auth/internal-error':'El servicio de inicio de sesión devolvió un error interno.'};return map[c]||'No fue posible completar el acceso.'}
 function ensureSessionReady(user){
  // Un único chequeo por usuario; permite reintentar si Firebase ya conservaba la sesión.
@@ -4325,7 +4346,7 @@ async function handleAuthState(user){
   tfAdVerifiedCodes.clear();tfAdBillingByCampaign.clear();tfAdsCommercialAt=0;tfAdsCommercialOwner='';tfAdsInterestInventory='unknown';
   const firstDisplay=!authScreenInitialized;authScreenInitialized=true;
   isAdsAdmin=false;currentUser=null;syncAdminNavigation();clearAdminView();campaigns=[];
-  $('appView').hidden=true;$('authView').hidden=false;$('authForm').reset();setAuthMode('login');
+  $('appView').hidden=true;$('authView').hidden=false;$('authForm').reset();$('authForm').hidden=false;$('tfSignupDone').hidden=true;setAuthMode(directSignup?'register':'login');
   if(firstDisplay)animateAuth();else restoreAuthVisuals();
   return;
  }
@@ -4343,6 +4364,15 @@ async function handleAuthState(user){
  const [business,admin]=await Promise.all([getBusiness(user.uid),getAdminClaim(user)]);
  if(!isCurrent())return;
  if(business?.accountStatus==='suspended'){authMsg('Esta cuenta comercial está suspendida.','error');await fbAuth.signOut();return}
+ if(embeddedSignup){
+  if(!business?.businessName){
+   authMsg('El perfil comercial aún no está confirmado. Abre ADS Manager para completarlo.','error');
+   return;
+  }
+  $('authForm').reset();clearPhotoPreview();
+  $('authForm').hidden=true;$('tfSignupDone').hidden=false;
+  return;
+ }
  isAdsAdmin=admin;
  currentUser={id:user.uid,uid:user.uid,hasBusiness:!!business?.businessName,name:user.displayName||business?.ownerName||user.email||'Usuario',company:business?.businessName||'Cuenta comercial',registrationCountry:business?.country||'ZZ',budgetCurrency:countryCurrency(business?.country),email:user.email||'',accountStatus:business?.accountStatus||'active',profilePhotoURL:business?.profilePhotoURL||user.photoURL||'',profilePhotoData:safeProfilePhotoData(business?.profilePhotoData),photoStoragePath:business?.photoStoragePath||''};
  paintBudgetCurrency();
@@ -6062,6 +6092,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(form&&!form.dataset.tfAuthBound){form.dataset.tfAuthBound='1';form.addEventListener('submit',handleAuth)}
  }
  try{
+  if(directSignup)setAuthMode('register');
   setupTargets();
   initFirebase();
   fbAuth.onAuthStateChanged(async user=>{

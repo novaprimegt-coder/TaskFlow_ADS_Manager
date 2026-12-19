@@ -8,7 +8,7 @@ for(const kind of ['personal','business','ads'])test('ADS Manager · '+kind,asyn
  let entered=false,signedOut=false
  const user={uid:'sample'}
  const nothing=()=>{}
- const scope={window:{},fbAuth:{currentUser:user,signOut:async()=>{signedOut=true}},
+ const scope={embeddedSignup:false,window:{},fbAuth:{currentUser:user,signOut:async()=>{signedOut=true}},
    campaignWatchGeneration:1,disconnectCampaignWatch:nothing,disconnectAdminWatch:nothing,
    currentUser:null,selectedCampaignIds:new Set(),backgroundUpload:null,$:()=>({hidden:true}),
    communityRequest:async()=>({kind}),authMsg:nothing,getBusiness:async()=>({businessName:'Prueba'}),
