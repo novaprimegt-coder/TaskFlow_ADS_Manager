@@ -25,15 +25,18 @@ export function driveVault(db) {
     save: (permit, value) => db.begin(async sql => {
       // Consume exactly the permit we validated. A new permit, replay or
       // concurrent browser can never overwrite the winning authorization.
-      const [row] = await sql`select id from vault.secrets where name=${PERMIT} for update`
-      const current = row && await read(sql, PERMIT)
+      // Vault grants DELETE and the update_secret function, not direct UPDATE.
+      // Use the same transaction lock as the operator issuing the permit.
+      await sql`select pg_advisory_xact_lock(139087812)`
+      const current = await read(sql, PERMIT)
       if (!current || current.key !== permit.key || current.folder !== permit.folder ||
           !Number.isSafeInteger(current.until) || current.until <= Date.now()) throw Error('EXPIRED')
+      const [used] = await sql`delete from vault.secrets where name=${PERMIT} returning id`
+      if (!used) throw Error('EXPIRED')
       const [prev] = await sql`select id from vault.secrets where name=${GRANT}`
       const data = JSON.stringify(value)
       if (prev) await sql`select vault.update_secret(${prev.id}::uuid, ${data})`
       else await sql`select vault.create_secret(${data}, ${GRANT})`
-      await sql`delete from vault.secrets where id=${row.id}::uuid`
     }),
   }
 }
