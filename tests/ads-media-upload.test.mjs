@@ -326,3 +326,21 @@ test('El cliente de emergencia solo carga a demanda y puede reintentar una caíd
  ctx.window.TaskFlowAdsFileUpload=()=>{};tags[1].onload();
  await next;await ctx.loadEmergencyUploadClient();assert.equal(tags.length,2);
 });
+
+test('Drive pendiente de reconexión conserva el identificador del envío y no repite solicitudes',async()=>{
+ const key=crypto.randomUUID();
+ const sent=[];
+ const ctx={window:{},AbortController,setTimeout,clearTimeout,crypto,fetch:async(url,init)=>{
+   assert.ok(url.endsWith('/start'));
+   const {id}=JSON.parse(init.body);
+   sent.push(id);
+   return sent.length===1?Response.json({ok:false,code:'DRIVE_RECONNECT'},{status:503}):Response.json({ok:true,complete:true,offset:6,archiveId:key,uploadId:key});
+ }};
+ ctx.window.TaskFlowDriveQueue={locate:async()=>({id:key,placement:'entry'}),flag:async()=>{}};
+ runInNewContext(readFileSync(new URL('../ads-drive-archive-v1212.js',import.meta.url),'utf8'),ctx);
+ const input={user:{uid:'owner',getIdToken:async()=>'test'},campaignId:'cmp_test',adId:'ad_test',file:new Blob(['sample'],{type:'image/png'}),placement:'entry'};
+ await assert.rejects(ctx.window.TaskFlowAdsDriveArchive(input),/DRIVE_RECONNECT/);
+ assert.deepEqual(sent,[key]);
+ assert.equal((await ctx.window.TaskFlowAdsDriveArchive(input)).archiveId,key);
+ assert.deepEqual(sent,[key,key]);
+});

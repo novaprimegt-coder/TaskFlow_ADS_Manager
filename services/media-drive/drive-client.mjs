@@ -23,7 +23,11 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
   if(pending)return pending;
   pending=(async()=>{
    const r=await call(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,refresh_token:refreshToken,grant_type:'refresh_token'})});
-   if(!r.ok)fail('DRIVE_AUTH_FAILED');
+   if(!r.ok){
+    const reason=await r.json().catch(()=>null);
+    if(['invalid_grant','invalid_client','unauthorized_client'].includes(reason?.error))fail('DRIVE_RECONNECT');
+    fail('DRIVE_AUTH_FAILED');
+   }
    const x=await r.json();
    if(typeof x.access_token!=='string'||!x.access_token||!Number.isFinite(Number(x.expires_in)))fail('DRIVE_AUTH_FAILED');
    access=x.access_token;expires=now()+Math.max(0,Number(x.expires_in)-60)*1000;return access;
@@ -66,7 +70,7 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
  async function begin(c,a){
   checkCoordinates(c);checkAsset(a);await verifyFolder();
   const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','video/mp4':'mp4','video/webm':'webm'}[a.mime];
-  const r=await authorized(UPLOAD+'?uploadType=resumable&fields=id,mimeType,size,parents,appProperties,trashed,md5Checksum',{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':a.mime,'X-Upload-Content-Length':String(a.size)},body:JSON.stringify({name:c.campaignId+'-'+c.adId+'.'+ext,mimeType:a.mime,parents:[resolvedFolderId],appProperties:props(c)})});
+  const r=await authorized(UPLOAD+'?uploadType=resumable&fields=id,mimeType,size,parents,appProperties,trashed,md5Checksum',{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':a.mime,'X-Upload-Content-Length':String(a.size)},body:JSON.stringify({name:c.campaignId+'-'+c.adId+'.'+ext,mimeType:a.mime,parents:[resolvedFolderId],appProperties:{...props(c),...(validId(c.uploadId)?{tfUpload:c.uploadId}:{})}})});
   if(!r.ok)fail('DRIVE_UPLOAD_INIT_FAILED');
   return {session:safeSession(r.headers.get('Location')),size:a.size,mime:a.mime};
  }
@@ -78,7 +82,23 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
    return {complete:false,offset};
   }
   if(r.status===200||r.status===201)return r.json().then(x=>{if(!validId(x.id))fail('DRIVE_INVALID_RESULT');return {complete:true,id:x.id,offset:total}});
+  if(r.status===404||r.status===410)fail('DRIVE_SESSION_EXPIRED');
   fail('DRIVE_UPLOAD_REJECTED');
+ }
+ // Reconcile a final PUT whose response was lost before opening a new session.
+ async function completed(c,a){
+  checkCoordinates(c);checkAsset(a);
+  if(!validId(c.uploadId))fail('INVALID_COORDINATES');
+  await verifyFolder();
+  const q=new URLSearchParams({q:"trashed = false and '"+resolvedFolderId+"' in parents and appProperties has { key='tfUpload' and value='"+c.uploadId+"' }",fields:'files(id,appProperties),nextPageToken',spaces:'drive',pageSize:'2'});
+  const r=await authorized(API+'?'+q);
+  if(!r.ok)fail('DRIVE_METADATA_FAILED');
+  const x=await r.json();
+  if(x.nextPageToken||!Array.isArray(x.files)||x.files.length>1)fail('DRIVE_INVALID_RESULT');
+  if(!x.files.length)return null;
+  const file=x.files[0];
+  if(!validId(file.id)||file.appProperties?.tfUpload!==c.uploadId)fail('DRIVE_INVALID_RESULT');
+  return file.id; // persistProgress always verifies the private file against c and a.
  }
  async function status(session,total){
   if(!Number.isSafeInteger(total)||total<1||total>MAX)fail('INVALID_ASSET');
@@ -106,5 +126,5 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
   for(const k of ['Content-Range','Content-Length','ETag'])if(r.headers.has(k))h.set(k,r.headers.get(k));
   return new Response(r.body,{status:r.status,headers:h});
  }
- return Object.freeze({verifyFolder,begin,status,chunk,verify,read});
+ return Object.freeze({verifyFolder,begin,status,chunk,verify,read,completed});
 }

@@ -209,6 +209,17 @@ async function verifiedHashes(db,ownerUid,ads,previous){
  }
  return hashes;
 }
+function internalTarget(value){
+ const match=String(value||"").match(/^https:\/\/novaprimegt-coder\.github\.io\/TaskFlow_Sistem\/#oferta=([a-f0-9-]{36})\.(\d{1,9})\.(curso|rutina|grupo|reto|coleccion)$/);
+ if(!match)return null;
+ return {item_id:match[1],edition:Number(match[2]),category:match[3]==="coleccion"?"colección":match[3]};
+}
+async function permitTarget(db,actor,owner_id,target,more={}){
+ try{
+  const {data,error}=await db.rpc("tf_gt_target",{actor,owner_id,...target,...more});
+  return !error&&data===true;
+ }catch(_){return false}
+}
 async function sync(req,db){
  const user=await identity(req),x=await body(req),id=String(x?.campaignId||"");
  if(!VALID.test(id))throw Error("BAD_INPUT");
@@ -257,7 +268,16 @@ async function sync(req,db){
  if(old&&old.owner_uid!==ownerUid)throw Error("NO_ACCESS");
  const suspended=!!(old?.goal_suspended||(Number(old?.impression_goal)>0&&old?.goal_config_hash!==configHash));
  const radiusSupported=Number(owner.radius||0)===0;
-  const active=owner.status==="active"&&owner.approvalStatus==="approved"&&!!creativeMap&&deliveryPlacements.includes(placement)&&eligibleOnPublic(publicly,id,placement)&&scheduled&&!suspended&&radiusSupported&&topicsMatch;
+  let validTargets=true;
+ for(const ad of (Array.isArray(owner.ads)?owner.ads:[])){
+  const target=internalTarget(ad.destination);
+  const shown=publicly?.ads?.find?.(a=>a.id===ad.id);
+  if(!target&&!internalTarget(shown?.destination))continue;
+  if(!target||country(owner.country)!=="gt"||country(publicly?.country)!=="gt"||shown?.destination!==ad.destination||
+     ad.target?.id!==target.item_id||ad.target?.version!==target.edition||ad.target?.kind!==target.category||
+     !await permitTarget(db,ownerUid,ownerUid,target)){validTargets=false;break}
+ }
+ const active=validTargets&&owner.status==="active" &&owner.approvalStatus==="approved"&&!!creativeMap&&deliveryPlacements.includes(placement)&&eligibleOnPublic(publicly,id,placement)&&scheduled&&!suspended&&radiusSupported&&topicsMatch;
  const record={
   campaign_id:id,owner_uid:ownerUid,creative_hashes:await verifiedHashes(db,ownerUid,owner.ads,old?.creative_hashes),budget_cents:amountCents,budget_type:kind,delivery_strategy:strategy,frequency_cap:cap,budget_distribution:distribution,ab_test:abTest,creative_ids:creatives,placement,delivery_placements:deliveryPlacements,creative_placements:creativeMap||{},requested_impressions:requestedImpressions,config_hash:configHash,goal_suspended:suspended,
   country:String(owner.country||"").slice(0,10),region:String(owner.region||"").slice(0,110),city:String(owner.city||"").slice(0,110),neighborhood:String(owner.neighborhood||"").slice(0,100),
@@ -692,7 +712,7 @@ async function choose(req,db){
  let cursor="";
  for(;;){
   let query=db.from("taskflow_ads_delivery_campaigns")
-  .select("campaign_id,placement,delivery_placements,creative_placements,country,region,city,neighborhood,age_min,age_max,start_date,end_date,counted_day,counted_daily,counted_total,budget_cents,budget_type,delivery_strategy,frequency_cap,budget_distribution,ab_test,creative_ids,creative_hashes,is_eligible,objective,impression_goal,goal_delivered,goal_suspended,billing_state,billing_trial_expires_at,billing_last_checked_at")
+  .select("campaign_id,owner_uid,placement,delivery_placements,creative_placements,country,region,city,neighborhood,age_min,age_max,start_date,end_date,counted_day,counted_daily,counted_total,budget_cents,budget_type,delivery_strategy,frequency_cap,budget_distribution,ab_test,creative_ids,creative_hashes,is_eligible,objective,impression_goal,goal_delivered,goal_suspended,billing_state,billing_trial_expires_at,billing_last_checked_at")
   .eq("is_eligible",true).or("placement.eq."+placement+",delivery_placements.cs.{"+placement+"}").in("country",geoFilter).order("campaign_id").limit(100);
   if(cursor)query=query.gt("campaign_id",cursor);
   const {data:page,error}=await query;
@@ -749,6 +769,8 @@ async function choose(req,db){
   }
   const creative=verified.get(campaign.campaign_id).find(a=>String(a.id)===candidate.id);
   if(!creative)continue;
+  const target=internalTarget(creative.destination);
+  if(target&&(geoCountry!=="GT"||country(campaign.country)!=="gt"||!await permitTarget(db,viewer.uid,campaign.owner_uid,target)))continue;
   const legacy=typeof creative.src==="string"&&creative.src.startsWith(legacyStore);
   const profiles=(legacy||x.fullHD===true)?await playbackProfiles(db,campaign.campaign_id,creative):undefined;
   if(legacy&&!profiles?.hq&&!profiles?.light&&await legacyMediaBlocked(creative.src))continue;
@@ -761,6 +783,7 @@ async function choose(req,db){
    {p_hash:hash,p_campaign_id:campaign.campaign_id,p_placement:placement,p_slot:slot,p_creative_id:String(creative.id),p_audience_country:audienceCountry});
   if(failed)throw Error("SELECT_FAILED");
   if(typeof token==="string"&&/^[a-f0-9-]{36}$/i.test(token)){
+   if(target&&!await permitTarget(db,viewer.uid,campaign.owner_uid,target,{selection:token,ad_id:campaign.campaign_id,piece:String(creative.id)}))continue;
    return {campaignId:campaign.campaign_id,adId:String(creative.id),
     adCode:String(registered.ad_code),selectionToken:token,profiles:x.fullHD===true?profiles:undefined};
   }

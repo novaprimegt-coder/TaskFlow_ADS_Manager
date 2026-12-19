@@ -56,3 +56,42 @@ test('recovers only the unique authorized app folder when the legacy folder retu
  const ambiguous=createDriveStorage({clientId:'test',clientSecret:'test',refreshToken:'test',folderId,request:async(url,o)=>url.includes('taskflowPurpose')?json({files:[{id:actual},{id:'other'}]}):request(url,o)});
  await assert.rejects(ambiguous.verifyFolder(),/DRIVE_FOLDER_NOT_AUTHORIZED/);
 });
+
+test('expired resumable sessions reconcile only a unique matching file in the authorized folder',async()=>{
+ let files=[],lastProps;
+ const uploadId=crypto.randomUUID();
+ const request=async(url,o)=>{
+  if(url==='https://oauth2.googleapis.com/token')return json({access_token:'fixture-only',expires_in:3600});
+  if(url===session)return new Response(null,{status:410});
+  if(url.includes('/'+folderId+'?'))return json({id:folderId,mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true}});
+  if(url.includes('uploadType=resumable')){lastProps=JSON.parse(o.body).appProperties;return new Response(null,{headers:{Location:session}})}
+  const q=new URL(url).searchParams.get('q');
+  assert.ok(q.includes('tfUpload')&&q.includes(uploadId)&&q.includes(folderId));
+  return json({files});
+ };
+ const drive=createDriveStorage({clientId:'test',clientSecret:'test',refreshToken:'test',folderId,request});
+ const coords={...c,uploadId};
+ await drive.begin(coords,a);
+ assert.equal(lastProps.tfUpload,uploadId);
+ await assert.rejects(drive.status(session,a.size),/DRIVE_SESSION_EXPIRED/);
+ assert.equal(await drive.completed(coords,a),null);
+ files=[{id,appProperties:{tfUpload:'other'}}];
+ await assert.rejects(drive.completed(coords,a),/DRIVE_INVALID_RESULT/);
+ files=[{id,appProperties:lastProps}];
+ assert.equal(await drive.completed(coords,a),id);
+ files.push(files[0]);
+ await assert.rejects(drive.completed(coords,a),/DRIVE_INVALID_RESULT/);
+});
+
+test('OAuth revocado se distingue de un corte transitorio y no inicia sesiones sin autorización',async()=>{
+ for(const [status,error,expected] of [[400,'invalid_grant',/DRIVE_RECONNECT/],[401,'invalid_client',/DRIVE_RECONNECT/],[503,'temporarily_unavailable',/DRIVE_AUTH_FAILED/]]){
+  let requests=0;
+  const storage=createDriveStorage({clientId:'test',clientSecret:'test',refreshToken:'test',folderId,request:async url=>{
+   assert.equal(url,'https://oauth2.googleapis.com/token');
+   requests++;
+   return Response.json({error},{status});
+  }});
+  await assert.rejects(storage.begin(c,a),expected);
+  assert.equal(requests,1);
+ }
+});

@@ -5,7 +5,7 @@
  // a safely idle page, never an editor, an upload, a login form or an error.
  (function watchRelease(){
   if(typeof document==='undefined'||!document.currentScript?.src)return;
-  const built=1228;
+  const built=1229;
   const page=Number(document.querySelector('meta[name="tf-ads-media-build"]')?.content||0);
   let touched=false,lastCheck=0,reloading=false;
   document.addEventListener('input',()=>{touched=true},{capture:true,once:true});
@@ -53,7 +53,7 @@
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}
  }
  async function retry(fn,signal){
-  let e;for(let i=0;i<4;i++){if(signal?.aborted)throw Error('ARCHIVE_CANCELLED');try{return await fn()}catch(err){e=err;if([400,401,403,404,415,429].includes(err.status))throw err;if(i<3)await delay(1000*(i+1))}}throw e;
+  let e;for(let i=0;i<4;i++){if(signal?.aborted)throw Error('ARCHIVE_CANCELLED');try{return await fn()}catch(err){e=err;if(err.message==='DRIVE_RECONNECT'||[400,401,403,404,415,429].includes(err.status))throw err;if(i<3)await delay(1000*(i+1))}}throw e;
  }
  const PREFIX=ENDPOINT+'/play/';
  function url(campaignId,adId,archiveId){
@@ -71,12 +71,27 @@
  }
  // Retry a saved draft only when the exact content agrees. Avoid buffering very
  // large videos to hash them on mobile. They can still use resumable upload.
+ async function checksum(file,signal){
+  if(file.size<=8*1024*1024){
+   const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+   return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+  }
+  if(typeof Worker==='undefined')return null;
+  const worker=new Worker('./ads-drive-digest.js?v=1229');
+  return new Promise(resolve=>{
+   const end=hex=>{clearTimeout(timer);worker.terminate();signal?.removeEventListener('abort',stop);resolve(hex)};
+   const stop=()=>end(null),timer=setTimeout(stop,110000);
+   signal?.addEventListener('abort',stop,{once:true});
+   worker.onmessage=e=>end(e.data);worker.onerror=stop;
+   worker.postMessage(file);
+  });
+ }
  async function recover(file,user,campaignId,adId,placement,signal){
-  if(!crypto.subtle?.digest||file.size>160*1024*1024)return null;
+  if(!crypto.subtle?.digest||file.size>500*1024*1024)return null;
   const result=await request('recover',{user,headers:{'Content-Type':'application/json'},body:JSON.stringify({campaignId,adId,placement,mime:file.type,size:file.size,matchPrevious:true})},signal);
   if(!result.matches?.length||signal?.aborted)return null;
-  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
-  const hex=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+  const hex=await checksum(file,signal);
+  if(!hex||signal?.aborted)return null;
   const id=result.matches.find(x=>x.sha256===hex)?.archiveId;
   if(!id)return null;
   url(campaignId,adId,id);
@@ -117,30 +132,77 @@
   return src;
  }
  window.TaskFlowAdsDriveMedia=Object.freeze({url,preview,preferred,isDrive,isBlob,rendition});
+ async function beginUpload({user,signal,...meta}){
+  return retry(()=>request('start',{user,headers:{'Content-Type':'application/json'},body:JSON.stringify({...meta,background:true})},signal),signal)
+ }
+ window.TaskFlowAdsResumeDrive=(user,onStatus)=>window.TaskFlowDriveQueue?.resume(user,beginUpload,onStatus);
  async function archive({file,user,campaignId,adId,placement,signal,progress=()=>{}}){
   let saved=active.get(file);
   const scope=[user.uid,campaignId,adId,placement].join('|');
+  const queue=window.TaskFlowDriveQueue;
+  const job=await queue?.locate(file,[user.uid,campaignId,adId].join('/'),placement);
   if(!saved||saved.scope!==scope){
-   const recovered=await recover(file,user,campaignId,adId,placement,signal).catch(()=>null);
+   const recovered=job?.placement?null:await recover(file,user,campaignId,adId,placement,signal).catch(()=>null);
    if(signal?.aborted)throw Error('ARCHIVE_CANCELLED');
-   saved={scope,id:recovered||crypto.randomUUID(),complete:!!recovered};
+   saved={scope,id:recovered||job?.id||crypto.randomUUID(),complete:!!recovered};
    active.set(file,saved);
   }
   if(saved.complete){progress(100);return {archiveId:saved.id}}
   const id=saved.id;
-  let x=await retry(()=>request('start',{user,headers:{'Content-Type':'application/json'},body:JSON.stringify({id,campaignId,adId,placement,mime:file.type,size:file.size})},signal),signal);
+  if(job&&job.id===id)await queue.flag(job,placement);
+  const start=()=>beginUpload({user,signal,id,campaignId,adId,placement,mime:file.type,size:file.size});
+  let x=await start();
+  if(!x.complete&&job&&job.id===id&&x.grant){
+   try{
+    await queue.send(job,x,placement,signal,progress);
+   }catch(err){
+    if(err.message!=='ARCHIVE_RENEW')throw err;
+    x=await start();
+    if(!x.complete)await queue.send(job,x,placement,signal,progress);
+   }
+   // Never substitute a local worker message for the server's receipt.
+   x=await start();
+   if(!x.complete)throw Error('ARCHIVE_NOT_CONFIRMED');
+  }
   let noProgress=0;
   while(!x.complete){
    const offset=Number(x.offset);
    if(!Number.isSafeInteger(offset)||offset<0||offset>=file.size)throw Error('ARCHIVE_PROGRESS_INVALID');
-   progress(Math.round(offset/file.size*100));
+   progress(Math.min(99,Math.floor(offset/file.size*100)));
    const body=file.slice(offset,Math.min(file.size,offset+CHUNK));
    try{x=await retry(()=>request('part',{user,headers:{'Content-Type':'application/octet-stream','X-Upload-Id':id,'X-Upload-Offset':String(offset)},body},signal),signal)}
-   catch(e){if([400,401,403,404,415,429].includes(e.status))throw e;x=await retry(()=>request('status',{user,headers:{'X-Upload-Id':id}},signal),signal)}
+   catch(e){if(e.message==='DRIVE_RECONNECT'||[400,401,403,404,415,429].includes(e.status))throw e;x=await retry(()=>request('status',{user,headers:{'X-Upload-Id':id}},signal),signal)}
    if(!x.complete&&Number(x.offset)<=offset){if(++noProgress>3)throw Error('ARCHIVE_PROGRESS_INVALID');await delay(1000)}else noProgress=0;
   }
   if(x.archiveId!==id||Number(x.offset)!==file.size)throw Error('ARCHIVE_NOT_CONFIRMED');
   saved.complete=true;progress(100);return {archiveId:id};
  }
- window.TaskFlowAdsDriveArchive=archive;
+ // All valid files are handed off before playback checks can be delayed by screen lock.
+ // Window and worker never race a second start for the same blob and creative.
+ const live=new WeakMap();
+ function shared(input){
+  const key=[input.user.uid,input.campaignId,input.adId,input.placement].join('|');
+  const previous=live.get(input.file);
+  if(previous?.key===key){
+   if(input.progress){
+    previous.listeners.add(input.progress);
+    if(previous.last)input.progress(...previous.last);
+   }
+   return previous.promise;
+  }
+  const state={key,listeners:new Set(input.progress?[input.progress]:[])};
+  state.promise=archive({...input,progress:(...values)=>{
+   state.last=values;
+   for(const cb of state.listeners)cb(...values);
+  }}).finally(()=>{if(live.get(input.file)===state)live.delete(input.file)});
+  live.set(input.file,state);
+  return state.promise;
+ }
+ window.TaskFlowAdsDriveArchive=shared;
+ window.TaskFlowAdsQueueBatch=(user,campaignId,ads)=>{
+  if(!window.TaskFlowDriveQueue||!user||!ads.length)return;
+  for(const ad of ads){
+   void shared({user,campaignId,adId:ad.id,placement:ad.placement,file:ad._blob}).catch(()=>{});
+  }
+ };
 })();

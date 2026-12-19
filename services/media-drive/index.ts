@@ -4,7 +4,7 @@ import { createDriveStorage } from './drive-client.mjs';
 const ORIGIN='https://novaprimegt-coder.github.io', PID='taskflow-b0ece';
 const JWKS=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 const TABLE='taskflow_ads_drive_uploads', ID=/^[A-Za-z0-9_-]{3,128}$/, UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX=500*1024*1024, CHUNK=4*1024*1024;
+const MAX=500*1024*1024, CHUNK=8*1024*1024;
 const types=new Set(['image/jpeg','image/png','image/webp','image/gif','video/mp4','video/webm']);
 let drive;
 function storage(){
@@ -16,7 +16,7 @@ function dbClient(){
  if(!k)throw Error('STORE_NOT_READY');
  return createClient(Deno.env.get('SUPABASE_URL'),k,{auth:{persistSession:false,autoRefreshToken:false}});
 }
-function headers(){return {'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'authorization,content-type,x-upload-id,x-upload-offset','Access-Control-Max-Age':'600','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin'}}
+function headers(){return {'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'authorization,content-type,x-upload-id,x-upload-offset,x-upload-grant','Access-Control-Max-Age':'600','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin'}}
 function reply(status,data){return new Response(JSON.stringify(data),{status,headers:{...headers(),'Content-Type':'application/json'}})}
 function check(condition,code){if(!condition)throw Error(code)}
 async function authenticate(req){
@@ -51,9 +51,9 @@ function signature(bytes,mime){
  if(mime==='video/webm')return bytes[0]===26&&bytes[1]===69&&bytes[2]===223&&bytes[3]===163;
  return false;
 }
-const coordinates=r=>({uid:r.owner_uid,campaignId:r.campaign_id,adId:r.creative_id});
+const coordinates=r=>({uid:r.owner_uid,campaignId:r.campaign_id,adId:r.creative_id,uploadId:r.id});
 const asset=r=>({mime:r.mime,size:Number(r.byte_size)});
-const snapshot=r=>({ok:true,uploadId:r.id,offset:Number(r.bytes_confirmed),complete:r.state==='stored',...(r.state==='stored'?{archiveId:r.id}:{} )});
+const snapshot=r=>({ok:true,uploadId:r.id,offset:Number(r.bytes_confirmed),...(r.state==='uploading'&&!Number(r.bytes_confirmed)?{atStart:true}:{}),complete:r.state==='stored',...(r.state==='stored'?{archiveId:r.id}:{} )});
 async function row(db,id,uid){const {data,error}=await db.from(TABLE).select('*').eq('id',id).eq('owner_uid',uid).maybeSingle();check(!error,'STORE_NOT_READY');check(data,'NOT_FOUND');return data}
 async function patch(db,id,uid,lease,values){
  const {data,error}=await db.from(TABLE).update({...values,updated_at:new Date().toISOString()}).eq('id',id).eq('owner_uid',uid).eq('lease_id',lease).select('*').maybeSingle();
@@ -70,6 +70,23 @@ async function persistProgress(db,r,lease,result){
  if(result.complete){const v=await storage().verify(result.id,coordinates(r),asset(r));return patch(db,r.id,r.owner_uid,lease,{state:'stored',bytes_confirmed:v.size,drive_file_id:v.id,content_sha256:v.sha256||null,session_uri:null})}
  return patch(db,r.id,r.owner_uid,lease,{bytes_confirmed:offset});
 }
+// Only an explicit expired-session status can replace a Drive session. Reuse the
+// same reservation for the same owner and generation, and serialize the restart.
+async function remoteProgress(db,r,lease,chunk=null){
+ const total=Number(r.byte_size);
+ try{
+  const remote=await storage().status(r.session_uri,total);
+  const result=chunk&&!remote.complete&&remote.offset===chunk.offset?
+     await storage().chunk(r.session_uri,chunk.bytes,chunk.offset,total):remote;
+  return persistProgress(db,r,lease,result);
+ }catch(e){
+  if(e?.message!=='DRIVE_SESSION_EXPIRED')throw e;
+  const existing=await storage().completed(coordinates(r),asset(r));
+  if(existing)return persistProgress(db,r,lease,{complete:true,id:existing,offset:total});
+  const next=await storage().begin(coordinates(r),asset(r));
+  return patch(db,r.id,r.owner_uid,lease,{bytes_confirmed:0,session_uri:next.session});
+ }
+}
 // Stream the verified original. A preview is a short-lived capability, never a
 // public campaign URL. Check approval and delivery again for each unsigned read.
 const ROOT='https://vgjpzvkfzahziwzwwkbx.supabase.co/functions/v1/taskflow-ads-media-drive-v1212';
@@ -83,6 +100,29 @@ async function previewKey(){
  check(secret,'STORE_NOT_READY');
  const key=await crypto.subtle.digest('SHA-256',encoder.encode('taskflow-ads-private-preview-v1|'+secret));
  return crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+}
+// Narrow grant for a single already authorized upload, never Drive or Firebase credentials.
+// Domain separation prevents use in preview, start, recovery, or another upload.
+async function grantUpload(r){
+ const until=Date.now()+2*60*60*1000;
+ const data=encoder.encode(['upload-v2',r.owner_uid,r.id,r.byte_size,until].join('|'));
+ const mac=await crypto.subtle.sign('HMAC',await previewKey(),data);
+ const sig=Array.from(new Uint8Array(mac),n=>n.toString(16).padStart(2,'0')).join('');
+ return {until,grant:[r.owner_uid,until,sig].join('.')};
+}
+async function grantedOwner(req,db,action){
+ const g=req.headers.get('x-upload-grant'),id=req.headers.get('x-upload-id');
+ check((action==='part'||action==='status')&&UUID.test(id),'NO_SESSION');
+ const [uid,until,sig,extra]=g.split('.');
+ check(!extra&&ID.test(uid)&&/^\d{13}$/.test(until)&&Number(until)>Date.now()&&/^[a-f0-9]{64}$/.test(sig),'NO_SESSION');
+ const r=await row(db,id,uid);
+ const bytes=Uint8Array.from(sig.match(/../g),s=>parseInt(s,16));
+ const bound=encoder.encode(['upload-v2',uid,id,r.byte_size,until].join('|'));
+ check(await crypto.subtle.verify('HMAC',await previewKey(),bytes,bound),'NO_SESSION');
+ return uid;
+}
+async function uploadReply(r,a){
+ return reply(200,{...snapshot(r),...(a.background===true&&r.state==='uploading'?await grantUpload(r):{})});
 }
 async function signPreview(src){
  const expiry=Date.now()+5*60*1000;
@@ -196,24 +236,27 @@ Deno.serve(async req=>{
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:headers()});
  if(req.method!=='POST')return reply(405,{ok:false,code:'METHOD'});
  try{
- const db=dbClient(),auth=await authenticate(req),action=url.pathname.split('/').at(-1);
- if(action==='preview')return await preview(req,db,auth);
- const uid=await identity(auth,db);
+ const db=dbClient(),action=url.pathname.split('/').at(-1);
+ const auth=req.headers.has('x-upload-grant')?null:await authenticate(req);
+ if(auth&&action==='preview')return await preview(req,db,auth);
+ const uid=auth?await identity(auth,db):await grantedOwner(req,db,action);
  if(action==='recover')return await recover(req,db,uid);
  if(action==='start'){
   const a=JSON.parse(new TextDecoder().decode(await bounded(req,4096)));
   check(UUID.test(a.id)&&mediaId(a.campaignId)&&mediaId(a.adId)&&types.has(a.mime)&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=MAX&&['banner','entry','interaction'].includes(a.placement)&&!(a.placement==='banner'&&a.mime.startsWith('video/')),'BAD_INPUT');
+  // Do not consume another reservation when the application lost its grant.
+  await storage().verifyFolder();
   const {data,error}=await db.rpc('taskflow_ads_drive_reserve_v1212',{p_id:a.id,p_uid:uid,p_campaign:a.campaignId,p_creative:a.adId,p_mime:a.mime,p_size:a.size,p_placement:a.placement});
   check(!error,'STORE_NOT_READY');check(data,'UPLOAD_LIMIT');
-  const r=await row(db,a.id,uid);if(r.state!=='reserved')return reply(200,snapshot(r));
+  const r=await row(db,a.id,uid);if(r.state!=='reserved')return await uploadReply(r,a);
   const next=await withLease(db,r,async(r,lease)=>{if(r.state!=='reserved')return r;const x=await storage().begin(coordinates(r),asset(r));return patch(db,r.id,uid,lease,{session_uri:x.session,state:'uploading'})});
-  return reply(200,snapshot(next));
+  return await uploadReply(next,a);
  }
  const id=req.headers.get('x-upload-id')||'';check(UUID.test(id),'BAD_INPUT');
  const r=await row(db,id,uid);if(r.state==='stored')return reply(200,snapshot(r));
  check(r.state==='uploading'&&r.session_uri,'NOT_READY');
  if(action==='status'){
-  const next=await withLease(db,r,async(r,lease)=>r.state==='stored'?r:persistProgress(db,r,lease,await storage().status(r.session_uri,Number(r.byte_size))));
+  const next=await withLease(db,r,async(r,lease)=>r.state==='stored'?r:remoteProgress(db,r,lease));
   return reply(200,snapshot(next));
  }
  check(action==='part','BAD_INPUT');
@@ -221,18 +264,17 @@ Deno.serve(async req=>{
  const offset=Number(s),bytes=await bounded(req,CHUNK);
  const next=await withLease(db,r,async(r,lease)=>{
   if(r.state==='stored'||offset!==Number(r.bytes_confirmed))return r;
-  check(bytes.length>0&&offset+bytes.length<=Number(r.byte_size)&&(offset+bytes.length===Number(r.byte_size)||bytes.length===CHUNK),'BAD_INPUT');
+  check(bytes.length>0&&offset+bytes.length<=Number(r.byte_size)&&(offset+bytes.length===Number(r.byte_size)||bytes.length%(256*1024)===0),'BAD_INPUT');
   if(offset===0)check(signature(bytes,r.mime),'INVALID_MEDIA');
   // Check remote offset before writing; a previous response may have been lost.
-  const remote=await storage().status(r.session_uri,Number(r.byte_size));
-  if(remote.complete||remote.offset!==offset)return persistProgress(db,r,lease,remote);
-  return persistProgress(db,r,lease,await storage().chunk(r.session_uri,bytes,offset,Number(r.byte_size)));
+  return remoteProgress(db,r,lease,{offset,bytes});
  });
  return reply(200,snapshot(next));
  }catch(e){
  const code=e instanceof Error?e.message:'UNKNOWN';
  const safe=/^(?:DRIVE_[A-Z_]+|INVALID_[A-Z_]+|STORE_NOT_READY|ARCHIVE_UNAVAILABLE|BAD_INPUT|NO_SESSION|FORBIDDEN|NOT_FOUND|UPLOAD_LIMIT|BUSY|NOT_READY)$/.test(code)?code:'TRANSPORT_ERROR';
  console.warn('TaskFlow ADS archive failure:',safe);
+ if(code==='DRIVE_RECONNECT')return reply(503,{ok:false,code:'DRIVE_RECONNECT'});
  const statuses={NO_SESSION:401,FORBIDDEN:403,NOT_FOUND:404,BAD_INPUT:400,INVALID_MEDIA:415,UPLOAD_LIMIT:429,BUSY:409,NOT_READY:409};
  return reply(statuses[code]||503,{ok:false,code:statuses[code]?code:'ARCHIVE_UNAVAILABLE'});
  }
