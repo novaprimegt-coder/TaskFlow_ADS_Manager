@@ -11,7 +11,7 @@ function checkCoordinates(c){if(!c||![c.uid,c.campaignId,c.adId].every(validId))
 function checkAsset(a){if(!a||!MIME.has(a.mime)||!Number.isSafeInteger(a.size)||a.size<1||a.size>MAX)fail('INVALID_ASSET')}
 function safeSession(value){let u;try{u=new URL(value)}catch{fail('INVALID_SESSION')};if(u.protocol!=='https:'||u.hostname!=='www.googleapis.com'||u.port||u.username||u.password||u.pathname!=='/upload/drive/v3/files'||!u.searchParams.get('upload_id'))fail('INVALID_SESSION');return u.href}
 const props=c=>({tfOwner:c.uid,tfCampaign:c.campaignId,tfCreative:c.adId});
-export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,request=fetch,now=Date.now}){
+export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,loadRefreshToken,request=fetch,now=Date.now}){
  if(!clientId||!clientSecret||!refreshToken||!validId(folderId))fail('DRIVE_NOT_CONFIGURED');
  let access='',expires=0,pending=null,resolvedFolderId=null;
  async function call(url,options={},ms=20000){
@@ -22,7 +22,10 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
   if(access&&now()<expires)return access;
   if(pending)return pending;
   pending=(async()=>{
-   const r=await call(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,refresh_token:refreshToken,grant_type:'refresh_token'})});
+   // Resolve the owner's grant only at token refresh, never once per upload chunk.
+   const current=loadRefreshToken?await loadRefreshToken():refreshToken;
+   if(!current)fail('DRIVE_NOT_CONFIGURED');
+   const r=await call(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,refresh_token:current,grant_type:'refresh_token'})});
    if(!r.ok){
     const reason=await r.json().catch(()=>null);
     if(['invalid_grant','invalid_client','unauthorized_client'].includes(reason?.error))fail('DRIVE_RECONNECT');
@@ -48,7 +51,7 @@ export function createDriveStorage({clientId,clientSecret,refreshToken,folderId,
   if(!r.ok)fail('DRIVE_METADATA_FAILED');return r.json();
  }
  async function verifyFolder(){
-  if(resolvedFolderId)return true;
+  if(resolvedFolderId){await token();return true}
   const fields='id,mimeType,trashed,capabilities(canAddChildren)';
   const getFolder=id=>authorized(API+'/'+encodeURIComponent(id)+'?fields='+fields);
   let id=folderId,r=await getFolder(id);

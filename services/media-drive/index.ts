@@ -1,14 +1,26 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.57.0';
 import { createRemoteJWKSet, jwtVerify } from 'npm:jose@6.1.0';
+import postgres from 'npm:postgres@3.4.7';
 import { createDriveStorage } from './drive-client.mjs';
+import { driveVault, reconnect, renewedToken } from './drive-renewal.mjs';
 const ORIGIN='https://novaprimegt-coder.github.io', PID='taskflow-b0ece';
 const JWKS=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 const TABLE='taskflow_ads_drive_uploads', ID=/^[A-Za-z0-9_-]{3,128}$/, UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX=500*1024*1024, CHUNK=8*1024*1024;
 const types=new Set(['image/jpeg','image/png','image/webp','image/gif','video/mp4','video/webm']);
 let drive;
+let vault;
+function driveConfig(){
+ return {clientId:Deno.env.get('DRIVE_CLIENT_ID'),clientSecret:Deno.env.get('DRIVE_CLIENT_SECRET'),refreshToken:Deno.env.get('DRIVE_REFRESH_TOKEN'),folderId:Deno.env.get('DRIVE_FOLDER_ID')};
+}
+function credentials(){
+ const url=Deno.env.get('SUPABASE_DB_URL');
+ if(!url)throw Error('STORE_NOT_READY');
+ return vault??=driveVault(postgres(url,{max:1,prepare:false,ssl:'verify-full',idle_timeout:15,connect_timeout:6}));
+}
 function storage(){
- return drive??=createDriveStorage({clientId:Deno.env.get('DRIVE_CLIENT_ID'),clientSecret:Deno.env.get('DRIVE_CLIENT_SECRET'),refreshToken:Deno.env.get('DRIVE_REFRESH_TOKEN'),folderId:Deno.env.get('DRIVE_FOLDER_ID')});
+ const config=driveConfig();
+ return drive??=createDriveStorage({...config,loadRefreshToken:()=>renewedToken(config,credentials())});
 }
 function dbClient(){
  let k=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
@@ -223,6 +235,10 @@ async function play(req,db,url){
 }
 Deno.serve(async req=>{
  const url=new URL(req.url);
+ if(req.method==='GET' && /\/(reconnect|google-return)$/.test(url.pathname) && !url.pathname.includes('/play/')){
+  try{return await reconnect(req,ROOT,driveConfig(),credentials())}
+  catch{return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}})}
+ }
  if(url.pathname.includes('/play/')){
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers(),'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, HEAD, OPTIONS','Access-Control-Allow-Headers':'Range'}});
   if(req.method!=='GET'&&req.method!=='HEAD')return reply(405,{ok:false,code:'METHOD'});

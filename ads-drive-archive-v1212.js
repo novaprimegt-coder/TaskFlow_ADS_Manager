@@ -5,7 +5,7 @@
  // a safely idle page, never an editor, an upload, a login form or an error.
  (function watchRelease(){
   if(typeof document==='undefined'||!document.currentScript?.src)return;
-  const built=1229;
+  const built=1230;
   const page=Number(document.querySelector('meta[name="tf-ads-media-build"]')?.content||0);
   let touched=false,lastCheck=0,reloading=false;
   document.addEventListener('input',()=>{touched=true},{capture:true,once:true});
@@ -135,7 +135,55 @@
  async function beginUpload({user,signal,...meta}){
   return retry(()=>request('start',{user,headers:{'Content-Type':'application/json'},body:JSON.stringify({...meta,background:true})},signal),signal)
  }
- window.TaskFlowAdsResumeDrive=(user,onStatus)=>window.TaskFlowDriveQueue?.resume(user,beginUpload,onStatus);
+ // Only the account that saved the local file may restart its transfer.
+ // Retrying the original never launches a campaign or authorizes a payment.
+ let session=null;
+ function stop(){
+  if(session)clearTimeout(session.timer);
+  session=null;
+ }
+ function later(s){
+  if(!s||s!==session||s.timer||!s.current())return;
+  s.waiting=true;
+  s.timer=setTimeout(()=>{s.timer=null;void wake()},s.delay);
+  s.delay=Math.min(300000,s.delay*2);
+ }
+ async function resume(s,retry){
+  if(s!==session||!s.current())return;
+  const start=meta=>{
+   if(s!==session||!s.current())throw Error('ARCHIVE_CANCELLED');
+   return beginUpload(meta);
+  };
+  try{
+   await window.TaskFlowDriveQueue?.resume(s.user,start,job=>{
+    if(s===session&&s.current())s.onStatus?.(job,retry);
+   },retry);
+  }catch(err){
+   if(err.message==='DRIVE_RECONNECT'||(retry&&err.message==='DRIVE_SYNC_PENDING'))later(s);
+   if(!retry)throw err;
+  }
+ }
+ async function wake(){
+  const s=session;
+  if(!s?.waiting||s.busy)return;
+  if(!s.current())return stop();
+  if(document.hidden||navigator.onLine===false)return;
+  if(Date.now()-s.last<15000||s.busyEditor())return later(s);
+  clearTimeout(s.timer);
+  s.timer=null;s.waiting=false;s.last=Date.now();s.busy=true;
+  try{await resume(s,true)}finally{s.busy=false}
+ }
+ window.TaskFlowAdsStopDrive=stop;
+ window.TaskFlowAdsResumeDrive=(user,onStatus,current=()=>true,busyEditor=()=>false)=>{
+  stop();
+  session={user,onStatus,current,busyEditor,delay:45000,last:0};
+  return resume(session,false);
+ };
+ if(typeof document!=='undefined'){
+  document.addEventListener('visibilitychange',wake);
+  window.addEventListener('online',wake);
+  window.addEventListener('pageshow',wake);
+ }
  async function archive({file,user,campaignId,adId,placement,signal,progress=()=>{}}){
   let saved=active.get(file);
   const scope=[user.uid,campaignId,adId,placement].join('|');
@@ -194,7 +242,10 @@
   state.promise=archive({...input,progress:(...values)=>{
    state.last=values;
    for(const cb of state.listeners)cb(...values);
-  }}).finally(()=>{if(live.get(input.file)===state)live.delete(input.file)});
+  }}).catch(err=>{
+   if(err.message==='DRIVE_RECONNECT'&&session?.user.uid===input.user.uid)later(session);
+   throw err;
+  }).finally(()=>{if(live.get(input.file)===state)live.delete(input.file)});
   live.set(input.file,state);
   return state.promise;
  }

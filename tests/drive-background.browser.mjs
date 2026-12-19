@@ -157,7 +157,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' })
       return res.end(source(js).replaceAll(endpoint, origin + '/media'))
     }
-    if (path === '/ads-upload-version.json') return res.end('{"build":1229}')
+    if (path === '/ads-upload-version.json') return res.end('{"build":1230}')
     if (path === '/file') return res.end(binary)
     if (path.startsWith('/media/')) {
       const buffers = []
@@ -192,7 +192,7 @@ const server = createServer(async (req, res) => {
     }
     res.writeHead(200, { 'Content-Type': 'text/html' })
     res.end(
-      `<meta name="tf-ads-media-build" content="1229"><script src="./ads-drive-transfer.js"></script><script src="./ads-drive-archive-v1212.js"></script>`,
+      `<meta name="tf-ads-media-build" content="1230"><script src="./ads-drive-transfer.js"></script><script src="./ads-drive-archive-v1212.js"></script>`,
     )
   } catch (e) {
     issue = e
@@ -267,7 +267,28 @@ try {
   assert.equal(rows.size,0)
   assert.equal(requests.filter(x => x==='start').length,1)
   const original = await retryPage.evaluate(async () => (await TaskFlowDriveQueue.jobs('user_a'))[0].id)
+  // On login with an expired Google grant the browser must not repeatedly
+  // reserve the same creative, or start another user's draft after sign-out.
+  await retryPage.evaluate(async () => {
+    const user = { uid: 'user_a', getIdToken: async () => 'user_a' }
+    window.rejoin = () => TaskFlowAdsResumeDrive(user, (job, retry) => { window.didResume = retry })
+      .catch(e => { if (e.message !== 'DRIVE_RECONNECT') throw e })
+    await window.rejoin()
+    TaskFlowAdsStopDrive()
+    window.dispatchEvent(new Event('online'))
+  })
+  assert.equal(requests.filter(x => x==='start').length,2)
+  await retryPage.evaluate(() => window.rejoin())
+  assert.equal(rows.size,0)
   connected = true
+  await retryPage.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('online'))
+  })
+  await until(() => stored && retryPage.evaluate(() => window.didResume))
+  assert.equal(requests.filter(x => x==='start').length,4)
+  assert.equal(rows.size,1)
+  assert.equal(stored,sha(binary))
   await launch(retryPage,'image/png',true)
   assert.equal((await retryPage.evaluate(() => window.result)).archiveId,original)
   assert.equal(rows.size,1)

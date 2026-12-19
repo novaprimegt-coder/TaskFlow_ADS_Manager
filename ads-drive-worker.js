@@ -1,6 +1,6 @@
 'use strict'
 // Restricted registration scope. No fetch handler or access to the application's cache.
-importScripts('./ads-drive-transfer.js?v=1229')
+importScripts('./ads-drive-transfer.js?v=1230')
 const queue = self.TaskFlowDriveQueue
 self.addEventListener('message', (event) => {
   if (

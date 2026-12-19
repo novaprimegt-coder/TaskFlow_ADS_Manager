@@ -13,6 +13,14 @@ Adapter supports resumable sessions, 256 KiB alignment, chunks up to 8 MiB, 500 
 
 Test with `node --test services/media-drive/*.test.mjs`.
 
+## Renovación del permiso de Drive · ADS 12.30
+
+1. Mantén el mismo cliente web de Google, en producción, con el alcance `drive.file`. Registra la URI HTTPS exacta de la función `taskflow-ads-media-drive-v1212` con el sufijo `/google-return`. Conserva la carpeta privada que creó la aplicación.
+2. Instala `index.ts`, `drive-client.mjs` y `drive-renewal.mjs` juntos. El servidor utiliza la conexión privada `SUPABASE_DB_URL` con TLS y Vault. El proceso normal lee el permiso al renovar el acceso. La rotación explícita de las credenciales de entorno tiene prioridad sobre un permiso asociado a la configuración anterior.
+3. Solo el operador habilita una sesión de reconexión. Genera 32 bytes aleatorios en hexadecimal y guarda en Vault el secreto temporal `taskflow_ads_drive_reconnect_v1` con un objeto JSON. El campo `key` contiene el SHA-256 del texto hexadecimal, `folder` el SHA-256 del identificador de la carpeta original marcada por la aplicación y `until` el vencimiento en milisegundos de Unix. Usa una vigencia corta. Los dos resúmenes van en hexadecimal minúsculo. No registres enlaces, códigos ni permisos en el repositorio.
+4. El titular abre en privado la URL de la función con el sufijo `/reconnect?ticket=<valor aleatorio>` y acepta en Google desde el mismo navegador. El servidor valida sesión, estado, PKCE, renovación y propiedad de la carpeta antes de sustituir el permiso en Vault y consumir la sesión en una transacción. Un intento fallido conserva el permiso anterior. Ante un enlace vencido, prepara una nueva sesión.
+5. Comprueba la escritura y la lectura de un archivo privado de prueba. Al volver a ADS, los originales pendientes de la misma cuenta pueden reanudarse sin volver a elegir archivo. La campaña necesita su verificación de reproducción y la acción de publicar. Los cambios de cuenta detienen los reintentos.
+
 ## Live authorization check (2026-12-10)
 The server renewed the owner's OAuth token successfully. The previous configured folder was not visible under drive.file; a private app-owned folder was created and verified. The adapter resolves only a unique folder with appProperties taskflowPurpose=adsMediaV1212 if the configured folder returns 404. No broader scope is requested. A real 68-byte PNG upload was completed, verified and read with a byte-range HTTP 206; returned bytes matched the source. The diagnostic asset alone was moved to Trash and the temporary diagnostic endpoint disabled. This is a storage transport test, not a production campaign or full-size media performance test. The current OAuth token was issued in Testing mode and expires after seven days; renew after publishing the OAuth app. No credentials or folder IDs are committed.
 

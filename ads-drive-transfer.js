@@ -240,7 +240,7 @@
   async function register() {
     if (!root.navigator?.serviceWorker || !root.isSecureContext) return null
     try {
-      const r = await (registration ||= navigator.serviceWorker.register('./ads-drive-worker.js?v=1229', {
+      const r = await (registration ||= navigator.serviceWorker.register('./ads-drive-worker.js?v=1230', {
         scope: './ads-transfer/',
         updateViaCache: 'none',
       }))
@@ -332,12 +332,12 @@
           ['uploading', 'renew'].includes(old.phase) ? { grant: null, phase: 'paused' } : null,
         )
   }
-  async function resume(user, start, onStatus) {
+  async function resume(user, start, onStatus, renewOnly = false) {
     let failed = false
     // Restoring one invalid/stale grant must not prevent all subsequent jobs.
     for (const j of await jobs(user.uid))
       try {
-        if (!['renew', 'uploading', 'stored'].includes(j.phase) || !j.placement) continue
+        if (!['renew', 'uploading', 'stored'].includes(j.phase) || !j.placement || (renewOnly && j.phase !== 'renew')) continue
         if (j.phase === 'stored') {
           onStatus?.(j)
           continue

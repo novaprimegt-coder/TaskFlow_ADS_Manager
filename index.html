@@ -3,7 +3,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"/>
-<meta name="tf-ads-media-build" content="1229"/>
+<meta name="tf-ads-media-build" content="1230"/>
 <meta content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" name="viewport"/>
 <meta content="#08111f" name="theme-color"/>
 <title>TaskFlow ADS Manager</title>
@@ -525,8 +525,8 @@ body{font-family:Arial,Helvetica,sans-serif;color:var(--meta-text)}
 #uploadZone #creativeFile:focus-visible{outline:none!important}
 </style>
 
-<script src="./ads-drive-transfer.js?v=1229" defer></script>
-<script src="./ads-drive-archive-v1212.js?v=1229" defer></script>
+<script src="./ads-drive-transfer.js?v=1230" defer></script>
+<script src="./ads-drive-archive-v1212.js?v=1230" defer></script>
 <style id="tfAdsNoOverflowMetric">
 #overviewView .metric{min-width:0;overflow:hidden;padding:14px 15px;border:1px solid #dfe5ed;border-radius:12px;box-shadow:0 3px 10px rgba(25,45,75,.035)}
 #overviewView .metric:before{width:3px;background:#1478eb}
@@ -4307,6 +4307,7 @@ async function logout(){
 }
 async function handleAuthState(user){
  authReady=true;
+ window.TaskFlowAdsStopDrive?.();
  disconnectCampaignWatch();
  disconnectAdminWatch();
  const generation=campaignWatchGeneration;
@@ -4340,11 +4341,13 @@ async function handleAuthState(user){
  showPromoCredit(null);
  syncCommercialAccount();
  enterApp();
- void window.TaskFlowAdsResumeDrive?.(user,job=>{
-  if(!isCurrent()||mediaEditorBusy())return;
-  if(job.phase==='stored'){toast('Original recibido en Drive. Abre el borrador para comprobar la reproducción.');return}
-  toast('Reanudando el original en Drive. Abre tu borrador para verificar y publicar.');
- })?.catch(e=>{if(isCurrent())toast(e?.message==='DRIVE_RECONNECT'?'TaskFlow debe reconectar Google Drive. Conservamos tus archivos pendientes.':'Los archivos pendientes siguen en el dispositivo. Puedes reintentar desde el borrador.')});
+ const sameOwner=()=>currentUser?.id===user.uid&&fbAuth?.currentUser?.uid===user.uid;
+ void window.TaskFlowAdsResumeDrive?.(user,(job,retry)=>{
+  if(!sameOwner()||mediaEditorBusy())return;
+  const message=job.phase==='stored'?'Original recibido en Drive. Abre el borrador para comprobar la reproducción.':'Reanudando el original en Drive. Abre tu borrador para verificar y publicar.';
+  if(retry&&backgroundUpload?.state==='error'&&backgroundUpload.id===job.key.split('/')[1])backgroundUploadStatus(message);
+  toast(message);
+ },sameOwner,mediaEditorBusy)?.catch(e=>{if(sameOwner())toast(e?.message==='DRIVE_RECONNECT'?'Drive está en pausa. Reintentaremos la carga cuando se restablezca el permiso.':'Los archivos pendientes siguen en el dispositivo. Puedes reintentar desde el borrador.')});
  void loadCommercialStatus(true);
  if(isAdsAdmin){startAutoApprovalLoop();void autoApproveQueuedCampaigns(true);void loadAdminReview();void recoverAdministrativeDelivery()}
 }
