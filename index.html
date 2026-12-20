@@ -892,9 +892,9 @@ html,body{width:100%;max-width:100%;overflow-x:clip}
 <link rel="stylesheet" href="./ads-dialogs-v12-4.css?v=2-compact">
 <link rel="stylesheet" href="./ads-budget-spacing-v12-5.css?v=1">
 <script src="./ads-impression-quote-v12-5.js?v=1"></script>
-<script defer src="./ads-dialogs-v12-4.js?v=1"></script>
-<script defer src="./ads-manager-modules.js?v=1228"></script>
-<script defer src="./ads-overview-v8.js?v=1228"></script>
+<script defer src="./ads-dialogs-v12-4.js?v=1-1235"></script>
+<script defer src="./ads-manager-modules.js?v=1228-1235"></script>
+<script defer src="./ads-overview-v8.js?v=1228-1235"></script>
 <style id="tfAdsCrystalizedHero2026">
 /* Fondo animado exclusivo del encabezado de inicio de sesión; no modifica el formulario. */
 #authView .auth-hero{
@@ -2216,7 +2216,7 @@ body>.tf-filter-menu.tf-filter-portal .tf-filter-choice.selected{
 #appView #moduleContent .tf-ads-id-code{display:inline-block;width:max-content;max-width:100%;padding:4px 7px!important;margin:5px 0!important;border:1px solid rgba(107,203,230,.42);border-radius:6px;background:#123a5b!important;color:#abf3ff!important;font:800 11px/1.3 ui-monospace,monospace!important;letter-spacing:.035em;overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="./ads-visual-consistency-v20261119.css?v=7-profile-menu-icon">
-<link rel="stylesheet" href="./ads-overview-v8.css?v=3-fullscreen-charts">
+<link rel="stylesheet" href="./ads-overview-v8.css?v=3-fullscreen-charts-1235">
 <!-- V11: estilos críticos en el documento para evitar paneles blancos por caché CSS móvil. -->
 <style id="tfAdsV11ModalCritical">
 html body #tfAdsSummaryDetail:not([hidden]){
@@ -2361,6 +2361,36 @@ html.tfSignup #authView #authForm :is(input,select){font-size:14px!important;min
 html.tfSignup #authView .tf-ads-profile-photo-picker{display:flex;flex-wrap:wrap}
 html.tfSignup #authView .tf-ads-photo-picker-copy{min-width:0;width:100%}
 html.tfSignup #authView #authSubmit{font-size:15px!important;min-height:48px}
+
+html.tfSignup,html.tfSignup body,html.tfSignup #authView,html.tfSignup #authView :is(.auth-panel,.auth-box,#authForm){
+ overflow:visible!important;overscroll-behavior-y:auto!important;touch-action:pan-y pinch-zoom!important;
+ max-height:none!important;min-height:0!important;min-width:0!important;max-width:100%!important;
+}
+html.tfSignup #authView::before,html.tfSignup #authView::after,html.tfSignup .auth-panel::before,html.tfSignup .auth-panel::after{display:none!important}
+html.tfSignup #authView .auth-box{margin:0!important;padding:3px!important;box-shadow:none!important;border:0!important;background:transparent!important}
+html.tfSignup #authView #authForm{display:grid;gap:16px;padding:0!important;background:transparent!important}
+html.tfSignup #authView #authForm .field{margin:0!important;gap:7px!important}
+html.tfSignup #authView #authForm .field label{font:650 14px/1.4 system-ui!important;color:#e7f5ff!important}
+html.tfSignup #authView #authForm .field :is(input:not([type=file]),select,#tfCountryButton){
+ color:#edf7ff!important;background:#0b1e34!important;border:1px solid #30506b!important;border-radius:14px!important;
+ font:450 16px/1.38 system-ui!important;min-height:47px!important;padding:11px 13px!important;width:100%!important;
+}
+html.tfSignup #authView #authForm .password-control input{padding-inline-end:48px!important}
+html.tfSignup #authView #authForm small{font:13px/1.45 system-ui!important;color:#b8cee2!important}
+html.tfSignup #authView #authForm .tf-ads-profile-photo-picker{display:grid!important;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:11px!important;padding:11px!important;border:1px dashed #3a607c!important;background:#0c2137!important;border-radius:16px!important}
+html.tfSignup #authView #authForm .tf-ads-photo-preview{width:56px!important;height:56px!important;border-radius:15px!important}
+html.tfSignup #authView #authForm #profilePhotoInput{position:absolute!important;opacity:0;inset:0;width:100%!important;height:100%!important;cursor:pointer;min-height:0!important}
+html.tfSignup #authView #authForm .tf-photo-button{position:relative;display:grid;place-items:center;background:#104352;border:1px solid #369e9e;color:#90ffeb;border-radius:12px;min-height:44px;font:650 14px system-ui}
+html.tfSignup #authView #authForm .tf-photo-button:focus-within,html.tfSignup #authView #authForm :focus-visible{outline:2px solid #6cebd9!important;outline-offset:1px}
+html.tfSignup #authView #authForm #authSubmit{background:linear-gradient(110deg,#68efd8,#66cbff)!important;color:#072034!important;border-radius:14px!important;box-shadow:none!important;border:0!important;font-weight:750!important}
+html.tfSignup #tfCountryButton{display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px}
+html.tfSignup #tfCountryButton::after{content:"";width:8px;height:8px;flex:none;border:solid #72edda;border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 3px 0 0}
+html.tfSignup #tfCountryButton[aria-expanded=true]::after{transform:rotate(225deg);margin-top:5px}
+html.tfSignup #tfCountryOptions{padding:8px;border:1px solid #37708a;border-radius:15px;background:#0c2037}
+html.tfSignup #tfCountryOptions[hidden],html.tfSignup #businessCountry[hidden]{display:none!important}
+.tf-country-results{max-height:180px;overflow:auto;overscroll-behavior-y:auto;touch-action:pan-y pinch-zoom;margin-top:5px}
+.tf-country-results button{display:block;width:100%;text-align:left;font:14px system-ui;color:#e5f1ff;background:none;border:0;border-radius:10px;padding:12px;min-height:44px}
+.tf-country-results button:is(:focus,:hover,[aria-pressed=true]){background:#124657;color:#a0fff2}
 #tfSignupDone{padding:18px;border:1px solid #448591;border-radius:16px;background:#0b2439;color:#e3faff;line-height:1.5}
 #tfSignupDone a{display:block;color:#67fff1;font-weight:700;margin-top:16px}
 </style>
@@ -2506,17 +2536,17 @@ html.tfSignup #authView #authSubmit{font-size:15px!important;min-height:48px}
 </div>
 <div id="tfSignupDone" role="status" hidden><strong>Cuenta de publicidad activa</strong><p>Tu sesión de ADS está lista.</p><a href="./" target="_top">Abrir ADS Manager →</a></div>
 <form id="authForm" novalidate="">
-<div class="field" hidden="" id="nameField"><label>Nombre completo</label><input autocomplete="name" id="fullName" maxlength="80" placeholder="Nombre del responsable"/></div>
-<div class="field" hidden="" id="companyField"><label>Empresa o marca · Solo publicidad</label><input id="companyName" maxlength="100" placeholder="Nombre comercial"/></div>
-<div class="field" hidden id="businessCountryField"><label for="businessCountry">País de registro de la cuenta</label><select id="businessCountry"><option value="">Selecciona tu país</option></select><small id="businessCurrencyHint" aria-live="polite">El país de registro determina la moneda del presupuesto.</small></div>
+<div class="field" hidden="" id="nameField"><label for="fullName">Nombre del responsable</label><input autocomplete="name" id="fullName" maxlength="80" placeholder="Nombre y apellido"/></div>
+<div class="field" hidden="" id="companyField"><label for="companyName">Empresa o marca</label><input id="companyName" maxlength="100" placeholder="Nombre comercial"/></div>
+<div class="field" hidden id="businessCountryField"><label for="businessCountry">País de registro</label><select id="businessCountry"><option value="">Selecciona tu país</option></select><small id="businessCurrencyHint" aria-live="polite">El país de registro determina la moneda del presupuesto.</small></div>
 <div class="field tf-ads-profile-photo-field" hidden="" id="profilePhotoField">
-<label for="profilePhotoInput">Foto de perfil de usuario o empresa <span class="tf-ads-photo-required">(obligatoria)</span></label>
+<label for="profilePhotoInput">Foto o logotipo <span class="tf-ads-photo-required">(obligatoria)</span></label>
 <div class="tf-ads-profile-photo-picker">
 <span class="tf-ads-photo-preview" id="profilePhotoPreview" aria-hidden="true"><svg class="tf-icon"><use href="#i-image"></use></svg></span>
-<div class="tf-ads-photo-picker-copy"><input accept="image/jpeg,image/png,image/webp" id="profilePhotoInput" type="file" aria-describedby="profilePhotoHelp" required/><small id="profilePhotoHelp">JPG, PNG o WebP · máximo 20 MB. Se optimiza para tu perfil comercial.</small></div>
+<div class="tf-ads-photo-picker-copy"><input accept="image/jpeg,image/png,image/webp" id="profilePhotoInput" type="file" aria-describedby="profilePhotoHelp" required/><small id="profilePhotoHelp">JPG, PNG o WebP de hasta 20 MB.</small></div>
 </div>
 </div>
-<div class="field"><label>Correo electrónico</label><input autocomplete="email" id="email" maxlength="160" placeholder="correo@empresa.com" type="email"/></div>
+<div class="field"><label for="email">Correo electrónico</label><input autocomplete="email" id="email" maxlength="160" placeholder="correo@empresa.com" type="email"/></div>
 <div class="field"><label>Contraseña</label><div class="password-control"><input autocomplete="current-password" id="password" maxlength="128" minlength="8" placeholder="Mínimo 8 caracteres" type="password"/><button class="password-toggle" data-password-target="password" type="button" aria-label="Mostrar contraseña" title="Mostrar contraseña"><svg class="tf-icon" aria-hidden="true"><use href="#i-eye"></use></svg><span>Ver</span></button></div></div>
 <div class="field" hidden="" id="confirmField"><label>Confirmar contraseña</label><div class="password-control"><input autocomplete="new-password" id="confirmPassword" maxlength="128" minlength="8" placeholder="Repite la contraseña" type="password"/><button class="password-toggle" data-password-target="confirmPassword" type="button" aria-label="Mostrar contraseña" title="Mostrar contraseña"><svg class="tf-icon" aria-hidden="true"><use href="#i-eye"></use></svg><span>Ver</span></button></div></div>
 <div class="auth-actions"><button class="primary wide" id="authSubmit" type="submit">Iniciar sesión</button></div>
@@ -3121,11 +3151,49 @@ function countryCurrency(country){
  const region=String(country||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
  return ['GT','GUATEMALA'].includes(region)?'GTQ':['MX','MEXICO'].includes(region)?'MXN':'USD';
 }
+function setupEmbeddedControls(field){
+ if(!document.documentElement.classList.contains('tfSignup')||$('tfCountryButton'))return;
+ field.dataset.tfEnhanced='inline';
+ const input=$('profilePhotoInput'),pick=document.createElement('span'),caption=document.createElement('span');
+ pick.className='tf-photo-button';input.before(pick);pick.append(caption,input);
+ const watch=()=>{caption.textContent=$('profilePhotoPreview').querySelector('img')?'Cambiar foto':'Elegir foto'};
+ new MutationObserver(watch).observe($('profilePhotoPreview'),{childList:true});watch();
+ const toggle=document.createElement('button'),panel=document.createElement('div');
+ toggle.type='button';toggle.id='tfCountryButton';panel.id='tfCountryOptions';panel.hidden=true;
+ toggle.setAttribute('aria-controls',panel.id);toggle.setAttribute('aria-expanded','false');
+ const search=document.createElement('input'),list=document.createElement('div');
+ search.type='search';search.placeholder='Buscar país';search.setAttribute('aria-label','Buscar país');
+ list.className='tf-country-results';panel.append(search,list);field.after(toggle,panel);
+ const plain=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ function close(){panel.hidden=true;toggle.setAttribute('aria-expanded','false')}
+ function paint(){
+  list.replaceChildren();const query=plain(search.value.trim());
+  for(const opt of field.options){
+   if(!opt.value||!plain(opt.text+' '+opt.value).includes(query))continue;
+   const item=document.createElement('button');item.type='button';item.textContent=opt.text;
+   item.setAttribute('aria-pressed',String(field.value===opt.value));
+   item.onclick=()=>{field.value=opt.value;field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));close();toggle.focus({preventScroll:true})};
+   list.append(item);
+  }
+  if(!list.childElementCount)list.textContent='No encontramos ese país.';
+  list.scrollTop=0;
+ }
+ const sync=()=>{toggle.textContent=field.selectedOptions[0]?.text||'Selecciona tu país'};
+ field.hidden=true;field.previousElementSibling.htmlFor=toggle.id;field.addEventListener('change',sync);sync();
+ toggle.onclick=()=>{if(!panel.hidden)return close();panel.hidden=false;toggle.setAttribute('aria-expanded','true');search.value='';paint();search.focus()};
+ search.oninput=paint;
+ panel.onkeydown=e=>{
+  if(e.key==='Escape'){e.preventDefault();close();toggle.focus()}
+  if(e.target===search&&['Enter','ArrowDown'].includes(e.key)){e.preventDefault();list.firstElementChild?.focus()}
+ };
+ document.addEventListener('click',e=>{if(!panel.hidden&&e.target!==toggle&&!panel.contains(e.target))close()});
+}
 function prepareBusinessCountries(){
  const field=$('businessCountry');
  if(field.options.length>1)return;
  const countries=TF_ADS_COUNTRY_CODES.map(code=>[tfGeoLabel(code),code]).sort((a,b)=>a[0].localeCompare(b[0],'es'));
  for(const [name,code] of countries)field.add(new Option(name+' · '+countryCurrency(code),code));
+ setupEmbeddedControls(field);
  field.onchange=()=>{$('businessCurrencyHint').textContent=field.value?'Presupuestos en '+countryCurrency(field.value)+' según el país de registro.':'Selecciona tu país.'};
 }
 function budgetCurrency(){return currentUser?.budgetCurrency||'GTQ'}
@@ -3801,7 +3869,46 @@ function loadCampaigns(){
  campaigns=Array.isArray(cache)?cache.map(normalizeCampaign):[];campaigns.sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));renderAll();
  if(!uid||!fbDb)return;
  const query=campaignsRef(uid);
- let initialized=false;
+ const known=new Map(),pending=new Map(),delays=new Map();
+ let initialized=false,processing=false,retryTimer=0;
+ const eligible=c=>c.status==='active'&&c.approvalStatus==='approved'&&!deliveryConflict(c)&&campaignReady(c);
+ function enqueue(delay=200){
+  clearTimeout(retryTimer);
+  if(current()&&pending.size&&!processing)retryTimer=setTimeout(processApproved,delay);
+ }
+ async function processApproved(){
+  if(!current()||processing||!pending.size||navigator.onLine===false)return;
+  processing=true;
+  const batch=[...pending.entries()].filter(([id])=>(delays.get(id)?.at||0)<=Date.now()).slice(0,3);
+  try{
+   await Promise.all(batch.map(async([id,item])=>{
+    if(!current()||pending.get(id)!==item)return;
+    try{
+     // A negative commercial decision is final for this version. Retry only
+     // unconfirmed transports. syncPublicCampaign rechecks the live version.
+     await syncPublicCampaign(item);
+     if(current()&&pending.get(id)===item)pending.delete(id);
+    }catch{
+     if(!current()||pending.get(id)!==item)return;
+     const attempts=Math.min(7,1+(delays.get(id)?.attempts||0));
+     delays.set(id,{at:Date.now()+Math.min(300000,2500*2**attempts),attempts});
+     pending.delete(id);pending.set(id,item);
+    }
+   }));
+  }finally{
+   processing=false;
+   if(current()){
+    if(pending.size){
+     let next=Date.now()+300000;
+     for(const id of pending.keys())next=Math.min(next,delays.get(id)?.at||0);
+     enqueue(Math.max(400,next-Date.now()));
+    }
+    else{void loadCommercialStatus(true);renderAll()}
+   }
+  }
+ }
+ const reconnect=()=>{if(current()&&pending.size){delays.clear();enqueue(100)}};
+ window.addEventListener('online',reconnect);
  function accept(snap){
   if(!current()||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)return;
   const remote=snap.docs.map(doc=>normalizeCampaign({...doc.data(),id:doc.id}));
@@ -3813,27 +3920,37 @@ function loadCampaigns(){
   campaigns=[...index.values()].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
   for(const id of selectedCampaignIds)if(!index.has(id))selectedCampaignIds.delete(id);
   writeJSON(CAMPAIGN_CACHE_KEY+uid,campaigns);renderAll();
-  if(!initialized)void loadCommercialStatus();
+  // Reconciliar también las aprobaciones recibidas después del primer snapshot.
+  const live=new Set();
+  for(const c of remote){
+   if(!eligible(c))continue;
+   live.add(c.id);
+   const prev=known.get(c.id);
+   if(!prev||!sameCampaignData(prev,c)){
+    delays.delete(c.id);known.set(c.id,c);pending.set(c.id,c);
+   }
+  }
+  for(const id of known.keys())if(!live.has(id)){delays.delete(id);known.delete(id);pending.delete(id)}
+  enqueue(600);
   if(initialized)return;
   initialized=true;
+  void loadCommercialStatus();
   const localOnly=Array.isArray(cache)&&cache.some(c=>c.status==='active'&&!remote.some(x=>x.id===c.id));
   if(localOnly)toast('Hay campañas que solo están guardadas en este dispositivo.');
-  void (async()=>{
-   const ready=remote.filter(c=>c.status==='active'&&c.approvalStatus==='approved'&&!deliveryConflict(c));
-   for(let i=0;i<ready.length&&current();i+=3){
-    const results=await Promise.allSettled(ready.slice(i,i+3).map(c=>syncPublicCampaign(c)));
-    if(results.some(r=>r.status==='rejected'))console.warn('ADS: quedan campañas por sincronizar.');
-   }
-   if(current()){await recoverOwnDeliveryCampaigns();if(current())renderAll()}
-  })().catch(error=>console.warn('ADS: sincronización del catálogo pendiente.',error?.code));
+  if(remote.some(c=>!eligible(c)))void recoverOwnDeliveryCampaigns().then(()=>{if(current())renderAll()});
  }
+ let unsubscribe=null;
+ stopCampaignWatch=()=>{
+  clearTimeout(retryTimer);pending.clear();known.clear();
+  window.removeEventListener('online',reconnect);unsubscribe?.();
+ };
  function subscribe(){
   if(!current())return;
-  stopCampaignWatch=query.onSnapshot({includeMetadataChanges:true},accept,error=>{
+  unsubscribe=query.onSnapshot({includeMetadataChanges:true},accept,error=>{
    if(!current())return;
    console.warn('ADS: conexión de campañas interrumpida.',error?.code);
    const retry=setTimeout(subscribe,30000);
-   stopCampaignWatch=()=>clearTimeout(retry);
+   unsubscribe=()=>clearTimeout(retry);
   });
  }
  subscribe();
@@ -4973,6 +5090,7 @@ async function loadAdminReview(liveSnapshot){
 /* Validación automática usando únicamente una sesión administrativa autenticada.
    No se publica sin comprobar archivos, objetivos, calendario y presupuesto. */
 let autoApprovalBusy=false,autoApprovalCheckedAt=0,autoApprovalTimer=null;
+let reviewCursor=null,reviewSession='',reviewOffset=0;
 function autoApprovalEligible(c){
  if(!c||c.status!=='active'||c.approvalStatus!=='pending'||!campaignReady(c)||deliveryConflict(c))return false;
  if(!/^[A-Za-z0-9_-]{3,128}$/.test(String(c.id||''))||!/^[A-Za-z0-9_-]{3,128}$/.test(String(c.ownerUid||'')))return false;
@@ -5000,7 +5118,10 @@ async function autoApproveQueuedCampaigns(force=false){
  let accepted=0,rejectedByValidation=0;
  try{
   if(!await getAdminClaim(fbAuth.currentUser))return;
-  const snapshot=await withDeadline(fbDb.collectionGroup('adsCampaigns').limit(250).get({source:'server'}),18000,
+  if(reviewSession!==reviewer){reviewCursor=null;reviewSession=reviewer;reviewOffset=0}
+  let queue=fbDb.collectionGroup('adsCampaigns').orderBy(firebase.firestore.FieldPath.documentId());
+  if(reviewCursor)queue=queue.startAfter(reviewCursor);
+  const snapshot=await withDeadline(queue.limit(250).get({source:'server'}),18000,
     'No se pudo consultar la cola automática de campañas.');
   const candidates=[];
   snapshot.forEach(doc=>{
@@ -5009,7 +5130,12 @@ async function autoApproveQueuedCampaigns(force=false){
    if(autoApprovalEligible(item))candidates.push(item);
   });
   candidates.sort((a,b)=>String(a.updatedAt||'').localeCompare(String(b.updatedAt||'')));
-  for(const item of candidates.slice(0,8)){
+  // Paginar y alternar para que ocho archivos en mal estado no bloqueen los siguientes.
+  const offset=reviewOffset%Math.max(1,candidates.length);
+  const batch=[...candidates.slice(offset),...candidates.slice(0,offset)].slice(0,8);
+  if(candidates.length>8)reviewOffset=offset+8;
+  reviewCursor=snapshot.size===250?snapshot.docs.at(-1):null;
+  for(const item of batch){
    if(!isAdsAdmin||currentUser?.id!==reviewer||fbAuth?.currentUser?.uid!==reviewer)break;
    try{await adminReviewCampaign(item.ownerUid,item.id,true,item,true);accepted++}
    catch(error){rejectedByValidation++;console.warn('ADS: validación automática pendiente',item.id,error?.code||error?.message)}

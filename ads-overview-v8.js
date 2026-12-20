@@ -87,13 +87,17 @@ function drawImpressions(){
   });
   const known=ads.filter(x=>x.valid),max=Math.max(0,...known.map(x=>x.value));
   const winner=known.length&&max>0?known.filter(x=>x.value===max):[];
-  return blocks(c,'<p class="tf-v8-campaign-count">Impresiones confirmadas · últimos 30 días: <b>'+(m?number(m.impressions):'—')+'</b></p>'+
+  const daily=m?.dailyReach;
+  const today=daily&&Number.isSafeInteger(daily.sessions)&&daily.sessions>=0&&Number.isSafeInteger(daily.impressions)&&daily.sessions<=daily.impressions
+   ? '<div class="tf-v8-reach"><span>Alcance de hoy · Guatemala</span><strong>'+number(daily.sessions)+(daily.sessions===1?' sesión':' sesiones')+'</strong><span>'+number(daily.impressions)+(daily.impressions===1?' impresión confirmada':' impresiones confirmadas')+'</span></div>'
+   : note('Alcance de hoy pendiente de confirmación.');
+  return blocks(c,today+'<p class="tf-v8-campaign-count">Impresiones confirmadas · últimos 30 días <b>'+(m?number(m.impressions):'—')+'</b></p>'+
   (ads.length?chart(known.map(x=>({name:x.name,value:x.value})),'Impresiones')+
    '<ul class="tf-v8-formats">'+ads.map(a=>'<li><span>'+esc(a.name)+' · '+esc(a.type)+'</span><b>'+(a.valid?number(a.value):'—')+' impresiones</b></li>').join('')+'</ul>':tableEmpty('Sin anuncios registrados.'))+
   (winner.length===1?note('Anuncio con más impresiones en esta campaña: '+winner[0].name+'.'):winner.length>1?note('Empate en impresiones: '+winner.map(w=>w.name).join(', ')+'.'):'')+
   (m?.partial?note('Métricas parciales: el total puede estar incompleto.'):''));
  }).join('');
- return content+(missing?note('No se recibieron métricas verificadas para '+missing+' campañas. Los valores ausentes no se estimaron.'):'');
+ return note('Cada sesión se cuenta una vez por campaña y día, aunque vea el anuncio varias veces. Una misma persona puede abrir varias sesiones.')+content+(missing?note('No se recibieron métricas verificadas para '+missing+' campañas. Los valores ausentes no se estimaron.'):'');
 }
 function drawClicks(){
  const list=api?.campaigns||[];if(!list.length)return tableEmpty('No existen campañas registradas.');

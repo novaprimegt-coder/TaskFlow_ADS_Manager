@@ -206,7 +206,7 @@ test("motor real: campaña general elegible selecciona el anuncio; cuatro intere
  const row={campaign_id:id,placement:"entry",delivery_placements:["entry"],creative_placements:{[ad]:"entry"},country:"ALL",region:"",city:"",neighborhood:"",age_min:18,age_max:65,start_date:"2026-01-01",end_date:null,budget_cents:1000000,budget_type:"daily",delivery_strategy:"balanced",frequency_cap:3,budget_distribution:"system",creative_ids:[ad],is_eligible:true,goal_suspended:false,impression_goal:0,billing_state:"trial",billing_trial_expires_at:"2099-01-01T00:00:00Z"};
  let target=["technology","food","sports","culture"],registered=0;
  const encode=v=>typeof v==="string"?{stringValue:v}:typeof v==="number"?{integerValue:String(v)}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,v])=>[k,encode(v)]))}};
- const {choose}=implementation({jwtVerify:async()=>({payload:{sub:"viewer_test"}}),fetch:async()=>new Response(JSON.stringify({fields:Object.fromEntries(Object.entries({campaignId:id,status:"active",approvalStatus:"approved",placement:"entry",country:"ALL",ageMin:18,ageMax:65,start:"2026-01-01",interestTopics:target,ads:[{id:ad,placement:"entry",width:2160}]}).map(([k,v])=>[k,encode(v)]))}),{status:200})});
+ const {choose}=implementation({jwtVerify:async()=>({payload:{sub:"viewer_test"}}),fetch:async()=>new Response(JSON.stringify({fields:Object.fromEntries(Object.entries({campaignId:id,status:"active",approvalStatus:"approved",placement:"entry",country:"ALL",ageMin:18,ageMax:65,start:"2026-01-01",interestTopics:target,ownerUid:"private",budget:100,ads:[{id:ad,placement:"entry",width:2160,src:"https://qa.invalid/media",internal:"hidden"}]}).map(([k,v])=>[k,encode(v)]))}),{status:200})});
  const db={from(table){
   const result=table==="taskflow_ads_user_profiles"?{data:{declared_age:22,profiling_consent:false},error:null}:table==="taskflow_ads_delivery_campaigns"?{data:[row],error:null}:table==="taskflow_ads_creative_codes"?{data:{ad_code:"123456"},error:null}:{data:[],error:null};
   return {select(){return this},eq(){return this},or(){return this},order(){return this},in(){return this},not(){return this},limit(){return this},maybeSingle:async()=>result,then(resolve){resolve(result)}}
@@ -215,6 +215,11 @@ test("motor real: campaña general elegible selecciona el anuncio; cuatro intere
  assert.equal((await choose(request(),db)).campaignId,null);assert.equal(registered,0);
  target=[];const result=await choose(request(),db);
  assert.equal(result.campaignId,id);assert.equal(result.adId,ad);assert.equal(result.selectionToken,token);assert.equal(registered,1);
+ assert.equal(result.piece,undefined);
+ const resolved=await choose(new Request("https://example.test/choose",{method:"POST",headers:{Authorization:"Bearer qa"},body:JSON.stringify({placement:"entry",slot:"entry",sessionId:token,resolveCreative:true})}),db);
+ assert.equal(resolved.piece.ads.length,1);
+ assert.equal(resolved.piece.ads[0].src,"https://qa.invalid/media");
+ assert.equal(resolved.piece.ownerUid,undefined);assert.equal(resolved.piece.ads[0].internal,undefined);assert.equal(resolved.piece.budget,undefined);
 });
 
 test("Para todos es el modo inicial y no altera intereses históricos al editar",()=>{
@@ -524,4 +529,37 @@ test('No se acredita una tasa inventada o caducada cuando el proveedor está fue
  assert.equal(await creditQuote(db),saved);
  saved.quoted_at=new Date(Date.now()-74*3600000).toISOString();await assert.rejects(creditQuote(db),/QUOTE_UNAVAILABLE/);
  saved.quoted_at=new Date().toISOString();saved.gtq_per_usd=0;await assert.rejects(creditQuote(db),/QUOTE_UNAVAILABLE/);
+});
+
+test("Separar el ingreso de la interacción y dar oportunidad a campañas que aún no tuvieron entrega",()=>{
+ const {orderedRotationCandidates:sort}=implementation();
+ const make=(cid,served=0,hash="f")=>({campaign_id:cid,placement:"interaction",creative_ids:["ad_"+cid],creative_hashes:{["ad_"+cid]:hash.repeat(64)},counted_day:"2026-12-20",counted_daily:served});
+ const a=make("camp_one",7),b=make("camp_two",4),c=make("camp_new");
+ const first=(pool,counts={},pair="",ranks=new Map(),excluded=new Set())=>sort(pool,"interaction",ranks,excluded,counts,pair,"2026-12-20")[0]?.campaign.campaign_id;
+ assert.equal(first([a,b,c]),"camp_new");
+ assert.equal(first([c,a,b],{},"camp_new"),"camp_one");
+ assert.equal(first([a,b],{camp_one:1}),"camp_two");
+ assert.equal(first([c],{},"camp_new"),"camp_new");
+ assert.equal(first([c],{},"",new Map(),new Set(["camp_new|ad_camp_new"])),undefined);
+ assert.equal(first([a,c,make("camp_unique",2,"a")],{},"",new Map([["camp_one|ad_camp_one",0]])),"camp_unique");
+});
+
+test("Recibir aprobación después de arrancar, reintentar un corte y olvidar una campaña pausada",async()=>{
+ const code=interfaceHTML.slice(interfaceHTML.indexOf("let stopCampaignWatch="),interfaceHTML.indexOf("function saveCampaigns()"));
+ let receive,online,task,fail=true;
+ const history=[],ctx={currentUser:{id:"usr_ads"},fbAuth:{currentUser:{uid:"usr_ads"}},fbDb:{},navigator:{onLine:true},
+  window:{addEventListener(n,f){online=f},removeEventListener(){}},readJSON:()=>[],writeJSON(){},renderAll(){},selectedCampaignIds:new Set(),
+  CAMPAIGN_CACHE_KEY:"x",normalizeCampaign:c=>c,deliveryConflict:()=>"",campaignReady:()=>true,keepLocalDraft:()=>false,
+  loadCommercialStatus:async()=>{},recoverOwnDeliveryCampaigns:async()=>true,
+  sameCampaignData:(a,b)=>JSON.stringify(a)===JSON.stringify(b),clearTimeout:()=>{task=null},setTimeout:f=>{task=f;return 1},
+  campaignsRef:()=>({onSnapshot(o,fn){receive=fn;return ()=>{}}}),syncPublicCampaign:async c=>{history.push(c.id);if(fail)throw Error("offline")}};
+ runInNewContext(code,ctx);
+ const send=(status,approvalStatus)=>receive({docs:[{data:()=>({status,approvalStatus}),id:"cmp_live"}]});
+ ctx.loadCampaigns();
+ send("active","pending");assert.equal(history.length,0);
+ send("active","approved");await task();assert.equal(history.length,1);
+ fail=false;online();await task();assert.equal(history.length,2);
+ send("active","approved");assert.equal(task,null);
+ send("paused","approved");send("active","approved");send("paused","approved");assert.equal(task,null);
+ ctx.disconnectCampaignWatch();
 });

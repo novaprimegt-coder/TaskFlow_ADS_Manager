@@ -502,3 +502,7 @@ html body #tfAdsSummaryDetail .tf-v9-dialog-scroll{
 @media(prefers-reduced-motion:reduce){
  #appView #overviewView .tf-v11-bar-track>span{transition:none}
 }
+.tf-v8-reach{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;padding:14px;border:1px solid #2c6975;border-radius:14px;background:linear-gradient(120deg,#103447,#111e38);color:#c6e5f0;font:500 13px/1.45 system-ui}
+.tf-v8-reach strong{color:#78f2db;font-size:19px;overflow-wrap:anywhere}
+.tf-v8-reach span:last-child{grid-column:1/-1}
+@media(max-width:470px){.tf-v8-reach{grid-template-columns:1fr}}

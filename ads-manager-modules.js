@@ -59,7 +59,9 @@ function campaignPerformanceMarkup(m,adId){
  return '<span class="tf-performance-stats" aria-label="Impresiones '+esc(number(impressions))+', clics '+esc(number(clicks))+', CTR '+esc(ctr.toFixed(2))+' por ciento">'+
  stat('Impresiones',number(impressions))+stat('Clics',number(clicks))+stat('CTR',ctr.toFixed(2)+' %')+'</span>'+
  '<small class="tf-performance-foot'+(m.partial?' tf-performance-partial':'')+'">'+
- (m.partial?'Medición parcial: faltan eventos':'Últimos 30 días · confirmados')+'</small>';
+ (m.partial?'Medición parcial: faltan eventos':'Últimos 30 días · confirmados')+'</small>'+
+ (!adId&&Number.isSafeInteger(m.dailyReach?.sessions)&&m.dailyReach.sessions>=0?
+  '<small class="tf-performance-foot">Alcance de hoy · '+esc(number(m.dailyReach.sessions))+(m.dailyReach.sessions===1?' sesión':' sesiones')+'</small>':'');
 }
 async function paintCampaignMetrics(api,refresh=false){
  const holder=document.getElementById('campaignBody');

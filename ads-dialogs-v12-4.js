@@ -119,6 +119,7 @@ function choose(entry){
  }});
 }
 function enhance(select){
+ if(select.id==='businessCountry'&&document.documentElement.classList.contains('tfSignup'))return;
  if(entries.has(select)||skipIds.has(select.id)||select.multiple||select.size>1||select.dataset.tfEnhanced)return;
  const trigger=button('tf-ads-select-trigger','');trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-expanded','false');
  const value=make('span','tf-ads-select-value'),caret=make('span','tf-ads-select-caret');caret.setAttribute('aria-hidden','true');trigger.append(value,caret);
