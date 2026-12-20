@@ -290,6 +290,8 @@ test("Validación privada de copias Full HD sin revelar rutas ni identificadores
  let profiles=await playbackProfiles(db,"cmp_test",ad);
  assert.deepEqual(Object.keys(profiles).sort(),["hq","light","sourceHash"]);
  assert.equal(profiles.hq,5000000);assert.equal(profiles.light,5000000);
+ const adaptive={from:table=>({...db.from(),maybeSingle:async()=>({data:{...row,byte_size:table.endsWith("low_v1")?2000000:5000000}})})};
+ assert.equal((await playbackProfiles(adaptive,"cmp_test",ad)).compact,2000000);
  for(const change of [{original_src:"otro"},{height:1280},{width:720},{duration:40},{byte_size:0}]){
   const saved={...row};Object.assign(row,change);
   profiles=await playbackProfiles(db,"cmp_test",ad);

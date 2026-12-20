@@ -656,11 +656,12 @@ async function playbackProfiles(db,campaignId,ad){
   return r.byte_size;
  };
  try{
-  const [hq,light]=await Promise.all([
+  const [hq,light,compact]=await Promise.all([
    lookup("taskflow_ads_video_renditions_hq_v1216",12*1024*1024),
-   lookup("taskflow_ads_video_renditions_v1",8*1024*1024)
+   lookup("taskflow_ads_video_renditions_v1",8*1024*1024),
+   lookup("taskflow_ads_video_renditions_low_v1",8*1024*1024).catch(()=>0)
   ]);
-  return {hq,light,sourceHash:await digestHex(ad.src)};
+  return {hq,light,...(compact&&(!light||compact<light)?{compact}:{}),sourceHash:await digestHex(ad.src)};
  }catch(_){return undefined}
 }
 // El almacén anterior puede rechazar un archivo aunque siga publicado en
