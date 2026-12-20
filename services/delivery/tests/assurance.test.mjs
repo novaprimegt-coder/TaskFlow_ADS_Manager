@@ -18,7 +18,7 @@ function implementation(overrides={}){
   createClient:()=>({}),Deno:{env:{get:()=>""},serve(){}},...overrides
  };
  const script=server.replace(/^import[^\n]*\n/gm,"")+
-  "\n;globalThis.__qa={creditOnly,accountCredit,creditQuote,interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,budgetCurrency,accountCountry,verifiedHashes,budgetProgress,sample,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
+  "\n;globalThis.__qa={generalInventory,generalCampaign,generalCreative,creditOnly,accountCredit,creditQuote,interestsForPersonalization,consentedArea,eligibleCandidate,hasUnprovenGoalTargeting,creativePlacementMap,matchingCreativePlacements,eligibleOnPublic,budgetImpressionQuote,interestInventoryState,sync,choose,budgetCurrency,accountCountry,verifiedHashes,budgetProgress,sample,accountAdvertiserStatus,legacyMediaBlocked,deliveryOpen,playbackProfiles,reconcileAdminDelivery,rotationRanks,rotationRank,campaignRotationRank,rotateCreatives,compareRotation,rotationExclusions,orderedRotationCandidates};";
  new Script(script);
  runInNewContext(script,sandbox);
  return sandbox.__qa;
@@ -564,4 +564,65 @@ test("Recibir aprobación después de arrancar, reintentar un corte y olvidar un
  send("active","approved");assert.equal(task,null);
  send("paused","approved");send("active","approved");send("paused","approved");assert.equal(task,null);
  ctx.disconnectCampaignWatch();
+});
+
+const globalOffer={campaign_id:"cmp_test",billing_state:"promotional",is_eligible:true,placement:"entry",age_min:18,age_max:65,
+ country:"ALL",budget_cents:5000,budget_type:"daily",creative_ids:["ad_entry","ad_tap"],creative_placements:{ad_entry:"entry",ad_tap:"interaction"},frequency_cap:2};
+const globalDoc={campaignId:"cmp_test",approvalStatus:"approved",status:"active",ageMin:18,ageMax:65,country:"ALL",interestTopics:[],ads:[
+ {id:"ad_entry",placement:"entry",src:"https://media.test/ad.mp4",type:"video",width:1080,height:1920,duration:17},
+ {id:"ad_tap",placement:"interaction",src:"https://media.test/ad.jpg",type:"image",width:1080,height:1920}]};
+test("Inventario general excluye segmentaciones, pausas, vencimientos y cobros",()=>{
+ const {generalCampaign, generalCreative}=implementation();
+ const day="2026-12-20",a=globalDoc.ads[0];
+ assert.ok(generalCampaign(globalOffer,day)&&generalCreative(globalOffer,globalDoc,a,day));
+ for(const edit of [{age_min:19},{age_max:64},{region:"Centro"},{neighborhood:"X"},{city:"X"},{country:"GT"},{is_eligible:false},
+   {start_date:"2027-01-01"},{end_date:"2026-12-19"},{counted_day:day,counted_daily:1000},{impression_goal:100},
+   {goal_suspended:true},{billing_state:"trial"},{billing_state:"paid"},{billing_state:"legacy"}])
+  assert.equal(generalCampaign({...globalOffer,...edit},day),false,JSON.stringify(edit));
+ for(const edit of [{ageMin:19},{ageMax:60},{region:"Centro"},{neighborhood:"X"},{radius:1},{country:"GT"},{city:"Ciudad"},
+   {end:"2026-12-19"},{start:"2026-12-21"},{approvalStatus:"pending"},{status:"paused"},{interestTopics:["education"]},{interestTopics:["unknown"]}])
+  assert.equal(generalCreative(globalOffer,{...globalDoc,...edit},a,day),false,JSON.stringify(edit));
+ for(const edit of [{id:"fake"},{placement:"interaction"},{destination:"https://novaprimegt-coder.github.io/TaskFlow_Sistem/#oferta="+"a".repeat(36)+".1.curso"}])
+  assert.equal(generalCreative(globalOffer,globalDoc,{...a,...edit},day),false);
+});
+test("Entrega general de solo lectura sin token, perfilado ni datos de facturación",async()=>{
+ const encode=x=>Array.isArray(x)?{arrayValue:{values:x.map(encode)}}:typeof x==="object"?{mapValue:{fields:Object.fromEntries(Object.entries(x).map(([k,v])=>[k,encode(v)]))}}:typeof x==="number"?{integerValue:String(x)}:{stringValue:x};
+ const {generalInventory}=implementation({jwtVerify:async()=>({payload:{sub:"test_user"}}),
+  fetch:async()=>Response.json(encode(globalDoc).mapValue)});
+ const matching={campaign_id:"cmp_test",creative_id:"ad_entry"};
+ const tables={taskflow_ads_delivery_campaigns:[globalOffer],taskflow_ads_creative_codes:[{...matching,ad_code:"123456"},{...matching,creative_id:"ad_tap",ad_code:"234567"}],
+  taskflow_ads_video_renditions_v1:[{...matching,original_src:globalDoc.ads[0].src,width:1080,height:1920,duration:17,byte_size:3500000}],
+  taskflow_ads_video_renditions_low_v1:[],taskflow_ads_video_renditions_hq_v1216:[]};
+ const db={from(name){assert.ok(Object.hasOwn(tables,name));return {select(){return this},in(){return this},limit(){return this},order(){return this},
+  eq(){return this},maybeSingle(){return this},data:tables[name]}}};
+ const run=(input={},auth=false)=>generalInventory(new Request("https://test/general/v1",{method:"POST",headers:auth?{Authorization:"Bearer test"}:{},body:JSON.stringify(input)}),db);
+ const inventory=await run();
+ assert.equal(inventory.items.length,2);
+ assert.equal(inventory.items[0].profiles.light,3500000);
+ assert.doesNotMatch(JSON.stringify(inventory),/selectionToken|uid|owner|budget|billing|viewer|sessionId|access_token/);
+ await assert.rejects(run({sessionId:"forbidden"}),/BAD_INPUT/);
+ await assert.rejects(run({business:true}),/NO_SESSION/);
+ tables.taskflow_paypal_entitlements={state:"active",paid_until:new Date(Date.now()+60000).toISOString()};
+ tables.taskflow_ads_user_profiles=null;
+ assert.equal((await run({business:true},true)).items.length,0);
+ tables.taskflow_paypal_entitlements=null;
+ tables.taskflow_ads_user_profiles={declared_age:16};
+ assert.equal((await run({business:true},true)).items.length,0);
+ tables.taskflow_ads_user_profiles=null;
+ assert.equal((await run({business:true},true)).items.length,2);
+ tables.taskflow_ads_creative_codes=[];
+ assert.equal((await run()).items.length,0);
+});
+
+test("La vista previa de un video aprobado usa la copia móvil, y el borrador mantiene el original privado",async()=>{
+ const ctx={},calls=[];
+ runInNewContext(modules.slice(modules.indexOf("async function previewSource("),modules.indexOf("async function previewCreative(")),ctx);
+ const c={id:"cmp_test",status:"active",approvalStatus:"approved"},a={mediaMeta:{kind:"video"}};
+ const media={rendition:async(id,ad,v)=>{calls.push(v);return "mobile"},preferred:async()=>{calls.push("original");return "private"}};
+ assert.equal((await ctx.previewSource(media,c,a,{})).url,"mobile");
+ assert.equal((await ctx.previewSource(media,{...c,status:"draft"},a,{})).url,"private");
+ assert.equal((await ctx.previewSource(media,{...c,approvalStatus:"pending"},a,{})).url,"private");
+ assert.deepEqual(calls,["v1215","original","original"]);
+ media.rendition=async()=>null;
+ assert.equal((await ctx.previewSource(media,c,a,{})).url,"private");
 });

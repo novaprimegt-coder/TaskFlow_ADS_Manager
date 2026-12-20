@@ -720,19 +720,40 @@ async function changeBudget(button,id){
   api.toast('Presupuesto y período guardados correctamente.');
  }catch(e){api.toast('No se pudo guardar: '+(e.message||'Comprueba tu conexión.'));button.disabled=false;button.textContent='Guardar presupuesto'}
 }
+// Reproducir la misma copia verificada que usa TaskFlow sin crear una
+// selección ni una impresión. Los borradores siguen usando el original.
+async function previewSource(media,c,a,user){
+ if(c.status==='active'&&c.approvalStatus==='approved'&&(a.mediaMeta?.kind==='video'||a.type==='video')){
+  const copy=await media.rendition?.(c.id,a,'v1215');
+  if(copy)return {url:copy,optimized:true};
+ }
+ return {url:await media.preferred(c.id,a,user),optimized:false};
+}
 async function previewCreative(id,adId){
  const api=current,c=api?.campaigns.find(x=>x.id===id),a=c?.ads?.find(x=>x.id===adId);if(!a)return;
- let url=safe(a.src);
+ let url=safe(a.src),optimized=false;
  const dest=safe(a.destination);
  if(url){
-  try{url=safe(await window.TaskFlowAdsDriveMedia.preferred(id,a,api.fbAuth.currentUser))}
+  try{
+   const result=await previewSource(window.TaskFlowAdsDriveMedia,c,a,api.fbAuth.currentUser);
+   url=safe(result.url);optimized=result.optimized;
+  }
   catch(_){api.toast('No se pudo abrir la vista previa. El archivo se conserva.');return}
   if(api!==current||api.fbAuth.currentUser?.uid!==api.currentUser.id)return;
  }
  if(!url){api.toast('El archivo no tiene una dirección HTTPS disponible.');return}
  const dialog=document.createElement('dialog');dialog.className='tf-tool-dialog';
- dialog.innerHTML='<div class="tf-tool-dialog-head"><b>'+esc(a.name||c.name)+'</b><button type="button" data-tf-action="preview-close" aria-label="Cerrar vista previa">✕</button></div><div class="tf-tool-dialog-body">'+(a.mediaMeta?.kind==='video'?'<video src="'+esc(url)+'" controls playsinline preload="metadata"></video>':'<img src="'+esc(url)+'" alt="'+esc(a.name||'Creativo')+'">')+'</div><div class="tf-tool-buttons">'+(dest?'<a target="_blank" rel="noopener noreferrer sponsored" href="'+esc(dest)+'">'+esc(cta[c.objective]||'Abrir destino')+'</a>':'<span>Sin URL de destino</span>')+'</div>';
+ dialog.innerHTML='<div class="tf-tool-dialog-head"><b>'+esc(a.name||c.name)+'</b><button type="button" data-tf-action="preview-close" aria-label="Cerrar vista previa">✕</button></div><div class="tf-tool-dialog-body">'+((a.mediaMeta?.kind==='video'||a.type==='video')?'<video src="'+esc(url)+'" controls playsinline preload="metadata"></video>':'<img src="'+esc(url)+'" alt="'+esc(a.name||'Creativo')+'">')+'</div><div class="tf-tool-buttons">'+(dest?'<a target="_blank" rel="noopener noreferrer sponsored" href="'+esc(dest)+'">'+esc(cta[c.objective]||'Abrir destino')+'</a>':'<span>Sin URL de destino</span>')+'</div>';
  api.root.appendChild(dialog);
+ if(optimized)dialog.querySelector('video')?.addEventListener('error',async e=>{
+  const video=e.target;
+  try{
+   const original=safe(await window.TaskFlowAdsDriveMedia.preferred(id,a,api.fbAuth.currentUser));
+   if(!dialog.open||api!==current||api.fbAuth.currentUser?.uid!==api.currentUser.id)return;
+   if(!original||original===url)throw Error('MEDIA_UNAVAILABLE');
+   video.src=original;
+  }catch(_){if(dialog.open)api.toast('No se pudo abrir el video. Vuelve a intentarlo.')}
+ },{once:true});
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
 }
