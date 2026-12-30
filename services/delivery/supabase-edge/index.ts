@@ -947,11 +947,26 @@ async function verifiedMetrics(req,db){
  const user=await identity(req),query=new URL(req.url).searchParams;
  const ids=[...new Set(String(query.get("campaignIds")||"").split(",").filter(Boolean))];
  if(!ids.length||ids.length>12||ids.some(id=>!VALID.test(id)))throw Error("BAD_INPUT");
- const campaigns={},authorized=[];
+ const campaigns=Object.create(null),authorized=[];
  for(const id of ids){
-  if(user.admin||await firestore("users/"+encodeURIComponent(user.uid)+"/adsCampaigns/"+encodeURIComponent(id),user.token))
-   authorized.push(id);
-  else campaigns[id]={error:"Sin acceso"};
+  if(user.admin){authorized.push(id);continue}
+  const own=await firestore("users/"+encodeURIComponent(user.uid)+"/adsCampaigns/"+encodeURIComponent(id),user.token);
+  if(!own||(own.ownerUid&&own.ownerUid!==user.uid)){campaigns[id]={error:"Sin acceso"};continue}
+  // Firestore IDs are scoped to users, whereas the verified ledger uses global campaign IDs.
+  // Never authorize private ledger data from a client-created document alone.
+  const {data:distribution,error:ownershipError}=await db.from("taskflow_ads_delivery_campaigns")
+   .select("owner_uid").eq("campaign_id",id).maybeSingle();
+  if(ownershipError)throw Error("METRICS_FAILED");
+  if(distribution&&distribution.owner_uid!==user.uid){campaigns[id]={error:"Sin acceso"};continue}
+  if(!distribution){
+   campaigns[id]={dailyReach:null,impressions:0,clicks:0,ctr:0,byAd:{},byDay:{},byPlacement:{},partial:false,
+    requestedImpressions:0,authorizedGoal:0,deliveredSinceAuthorization:0,outstandingImpressions:null,
+    goalStatus:"not_synced",goalApprovedAt:null,scheduledEnd:null,deliveryCreditCents:0,
+    zeroImpressionDaysCredited:0,authorizedGoalCreditCents:0,distributionSynchronized:false,
+    trackingConfigured:false,goalEvents:{visits:0,leads:0,purchases:0,installs:0,revenueGtqMinor:0}};
+   continue;
+  }
+  authorized.push(id);
  }
  if(!authorized.length)return {periodDays:30,campaigns,source:"verified-selections",exact:true};
  // SQL computes exact counts without a page cap; source is confirmed ledger, never selections alone.
@@ -1108,7 +1123,12 @@ async function readCreativeCodes(req,db){
  if(!VALID.test(id))throw Error("BAD_INPUT");
  const ownerUid=user.admin&&VALID.test(String(x?.ownerUid||""))?String(x.ownerUid):user.uid;
  const owned=await firestore("users/"+encodeURIComponent(ownerUid)+"/adsCampaigns/"+encodeURIComponent(id),user.token);
- if(!owned)throw Error("NO_ACCESS");
+ if(!owned||(owned.ownerUid&&owned.ownerUid!==ownerUid))throw Error("NO_ACCESS");
+ const {data:distribution,error:ownershipError}=await db.from("taskflow_ads_delivery_campaigns")
+  .select("owner_uid").eq("campaign_id",id).maybeSingle();
+ if(ownershipError)throw Error("SELECT_FAILED");
+ if(!distribution)return {campaignId:id,ads:[]};
+ if(distribution.owner_uid!==ownerUid)throw Error("NO_ACCESS");
  const {data,error}=await db.from("taskflow_ads_creative_codes")
   .select("creative_id,ad_code").eq("campaign_id",id).limit(12);
  if(error)throw Error("SELECT_FAILED");
