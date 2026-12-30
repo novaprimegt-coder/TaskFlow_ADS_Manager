@@ -2,6 +2,7 @@ import {put,list} from '@vercel/blob';
 import {createHash} from 'node:crypto';
 import {jwtVerify,createRemoteJWKSet} from 'jose';
 const PID='taskflow-b0ece',ORIGIN='https://novaprimegt-coder.github.io',BASE='tfads-metrics/v1/';
+const PRIVATE_METRICS='https://vgjpzvkfzahziwzwwkbx.supabase.co/functions/v1/taskflow-ads-delivery/metrics';
 const PRIVATE_CONFIRM='https://vgjpzvkfzahziwzwwkbx.supabase.co/functions/v1/taskflow-ads-delivery/confirm';
 const URL_BASE='https://firestore.googleapis.com/v1/projects/'+PID+'/databases/(default)/documents/';
 const JWKS=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
@@ -13,6 +14,20 @@ function decode(doc){const o={};for(const[k,v]of Object.entries(doc?.fields||{})
 async function doc(path,token){const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);try{return await fetch(URL_BASE+path,{headers:token?{Authorization:'Bearer '+token}:{},cache:'no-store',signal:ctrl.signal})}finally{clearTimeout(timer)}}
 async function identity(req){const h=req.headers.authorization||'';if(!h.startsWith('Bearer '))return null;try{const token=h.slice(7),v=await jwtVerify(token,JWKS,{algorithms:['RS256'],issuer:'https://securetoken.google.com/'+PID,audience:PID,clockTolerance:15}),uid=String(v.payload.sub||'');return valid(uid)?{uid,token,admin:v.payload.taskflowAdsAdmin===true}:null}catch(_){return null}}
 async function liveCampaign(id){const r=await doc('adsPublicCampaigns/'+encodeURIComponent(id));if(!r.ok)return null;const c=decode(await r.json());return c.status==='active'&&c.approvalStatus==='approved'&&Array.isArray(c.ads)?c:null}
+// The historical Blob ledger is globally keyed. A client-owned Firestore
+// document with the same ID alone cannot establish ownership.
+async function authorizedHistory(user,ids){
+ if(user.admin)return new Set(ids);
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);
+ try{
+  const url=new URL(PRIVATE_METRICS);url.searchParams.set('campaignIds',ids.join(','));
+  const r=await fetch(url,{headers:{Authorization:'Bearer '+user.token},cache:'no-store',signal:ctrl.signal});
+  if(!r.ok)throw Error('OWNER_VERIFICATION_UNAVAILABLE');
+  const v=await r.json();
+  if(v?.source!=='verified-selections'||v?.exact!==true||!v.campaigns||typeof v.campaigns!=='object')throw Error('OWNER_VERIFICATION_UNAVAILABLE');
+  return new Set(ids.filter(id=>Object.hasOwn(v.campaigns,id)&&v.campaigns[id]?.distributionSynchronized===true&&!v.campaigns[id]?.error));
+ }finally{clearTimeout(timer)}
+}
 async function collect(id){let cursor='',more=true,pages=0;const result={impressions:0,clicks:0,byAd:{},byDay:{},partial:false},cutoff=Date.now()-30*86400000;
  while(more&&pages<30){
   const p=await list({prefix:BASE+id+'/',limit:1000,...(cursor?{cursor}:{})});
@@ -55,10 +70,12 @@ export default async function handler(req,res){
   const user=await identity(req);if(!user)return output(res,401,{error:'Autenticación requerida'});
   const ids=[...new Set(String(req.query.campaignIds||'').split(',').filter(Boolean))].slice(0,12);
   if(!ids.length||ids.some(id=>!valid(id)))return output(res,400,{error:'Campañas inválidas'});
-  const campaigns={};
+  let authorized;
+  try{authorized=await authorizedHistory(user,ids)}catch(_){return output(res,503,{error:'No se pudo verificar la titularidad'})}
+  const campaigns=Object.create(null);
   for(const id of ids){
    try{
-    if(!user.admin){const r=await doc('users/'+encodeURIComponent(user.uid)+'/adsCampaigns/'+encodeURIComponent(id),user.token);if(!r.ok){campaigns[id]={error:'Sin acceso'};continue}}
+    if(!authorized.has(id)){campaigns[id]={error:'Sin acceso'};continue}
     campaigns[id]=await collect(id);
    }catch(e){campaigns[id]={error:'Métricas temporalmente no disponibles'};console.warn('ADS metric read:',String(e.message||e))}
   }
